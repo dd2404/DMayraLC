@@ -11,7 +11,7 @@ const FIRST = new RegExp(`^(${NUMBER})(?:\\s*[-–~]\\s*(${NUMBER}))?\\s*(?:(${W
 
 /** Different names for the same thing. Order matters: "tepung susu" is milk powder, not flour. */
 const SAME = [
-  ['skip', /pewarna|colou?ring|\bair\b|\bwater\b|\blapis(an)?\b|\badunan\b/], ['icecream', /(ais ?krim|ice ?cream)/], ['milkpowder', /susu tepung|tepung susu|serbuk susu|milk powder/], ['condensed', /susu (pekat|manis)|condensed/],
+  ['skip', /^guna\b|pewarna|colou?ring|\bair\b|\bwater\b|\blapis(an)?\b|\badunan\b/], ['icecream', /(ais ?krim|ice ?cream)/], ['milkpowder', /susu tepung|tepung susu|serbuk susu|milk powder/], ['condensed', /susu (pekat|manis)|condensed/],
   ['creamcheese', /cream ?cheese|krim keju/], ['whipping', /whipping|whip cream/], ['creamer', /coffee ?mate|cofe+mate|creamer/], ['vanilla', /(es+en\w*|extract|perisa|creamm?y) vanil+a|vanil+a (es+en\w*|extract)/],
   ['milk', /full ?cream|susu segar|fresh milk/], ['blackcocoa', /(black|hitam).*(koko|cocoa|coco)\b|\b(koko|cocoa|coco)\b.*(black|hitam)/], ['cocoa', /\b(koko|cocoa|coco)\b/], ['egg', /\btel[uo]r\b|\beggs?\b/],
   ['nutella', /nutella/], ['horlick', /horlick/], ['ovalette', /\bov[ae]l+et+e?\b/], ['caster', /gula (castor|caster|kastor|kaster)|caster sugar/], ['flour', /tepung (premium )?(pau|hong ?kong|hk|superfine)|hong ?kong flour/],

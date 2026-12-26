@@ -227,18 +227,29 @@ const UNIT_NAMES = ['g', 'kg', 'ml', 'liter', 'biji', 'keping', 'paket', 'sudu']
 /** Recipe to cost, step 1: match every recipe line to an ingredient. New ingredients can be priced on the spot. */
 function fromRecipe(id) {
   const r = db.recipes.find(x => x.id === id), lines = r.ingredients.split('\n').map(readLine).filter(Boolean);
-  const row = l => { const found = findIngredient(l.name, db.ingredients), pick = found ? found.id : worthCounting(l) ? 'new' : '', unit = l.unit;
+  const row = l => { const found = findIngredient(l.name, db.ingredients), pick = found && worthCounting(l) ? found.id : worthCounting(l) ? 'new' : '', unit = l.unit;
     return html`<div class="match" data-line="${JSON.stringify(l)}"><b>${l.text}</b><div class="pair"><select name="mi" aria-label="Bahan untuk ${l.text}"><option value="">Jangan kira</option><option value="new" ${pick === 'new' ? 'selected' : ''}>+ Bahan baharu</option>${db.ingredients.map(i => html`<option value="${i.id}" ${i.id === pick ? 'selected' : ''}>${i.name}</option>`)}</select>
-      <input name="mq" aria-label="Kuantiti ${l.text}" inputmode="decimal"><span class="unit"></span></div><small data-out="mnote"></small>
+      <input name="mq" aria-label="Kuantiti ${l.text}" inputmode="decimal"><span class="unit"></span><button type="button" class="x" data-a="rmmatch" aria-label="Buang ${l.text}">×</button></div><small data-out="mnote"></small><small class="asks" data-out="mdup"></small>
       <div class="newitem"><label>Nama bahan <input name="mname" maxlength="80" value="${l.name}"></label><div class="three"><label>Harga beli (RM) <input name="mprice" inputmode="decimal" placeholder="0.00"></label><label>Untuk berapa banyak <input name="msize" inputmode="decimal" value="${['g', 'ml'].includes(unit) ? '' : 1}"></label><label>Unit <select name="munit">${UNIT_NAMES.map(u => html`<option ${u === unit ? 'selected' : ''}>${u}</option>`)}</select></label></div></div></div>`; };
-  const rows = lines.map(l => [l, findIngredient(l.name, db.ingredients)]), group = (title, hint, list) => list.length > 0 && html`<h3>${title}</h3><p class="muted">${hint}</p>${list.map(([l]) => row(l))}`;
+  const all = lines.map(l => [l, findIngredient(l.name, db.ingredients)]), counted = all.filter(([l]) => worthCounting(l)), place = new Map(counted.map(([, i], n) => [i, n]).reverse());
+  // A name with no amount is only a caption when the same ingredient is listed properly elsewhere. Repeats sit next to each other.
+  const rows = all.filter(([l, i]) => worthCounting(l) || !i || !place.has(i)).sort((a, b) => (place.get(a[1]) ?? 0) - (place.get(b[1]) ?? 0)), group = (title, hint, list) => list.length > 0 && html`<h3>${title}</h3><p class="muted">${hint}</p>${list.map(([l]) => row(l))}`;
   const same = db.costings.find(c => c.name === r.name);
   show(html`${head('Kira kos dari resipi')}<p><b>${r.name}</b></p>${same && html`<p class="notice">Kiraan “${same.name}” sudah ada. Bahannya akan diganti dengan bahan resipi ini. Upah, utiliti dan keuntungan dikekalkan.</p>`}
     <form id="match" data-id="${id}" novalidate>${group('Belum ada dalam Senarai bahan', 'Isi harga beli sekali sahaja. Boleh juga dikosongkan dahulu, atau pilih bahan yang sudah ada.', rows.filter(([l, i]) => !i && worthCounting(l)))}
-    ${group('Sudah dikenali', 'Semak bahan dan kuantitinya.', rows.filter(([, i]) => i))}
-    ${group('Tidak dikira', 'Tiada kuantiti, atau kosnya kecil seperti pewarna. Pilih bahan jika mahu dikira.', rows.filter(([l, i]) => !i && !worthCounting(l)))}
+    ${group('Sudah dikenali', 'Semak bahan dan kuantitinya.', rows.filter(([l, i]) => i && worthCounting(l)))}
+    ${group('Tidak dikira', 'Tiada kuantiti, atau kosnya kecil seperti pewarna. Pilih bahan jika mahu dikira.', rows.filter(([l]) => !worthCounting(l)))}
     ${lines.length ? html`<button class="btn big">Teruskan ke kiraan kos</button>` : html`<p class="empty">Tiada bahan dalam resipi ini.</p>`}</form>`);
   $$('.match').forEach(m => rematch(m, true));
+}
+/** Points out an ingredient that appears more than once, since some recipes repeat a line as an explanation. */
+function markRepeats() {
+  const first = new Map();
+  for (const m of $$('.match')) {
+    const v = $('[name=mi]', m).value, name = v === 'new' ? $('[name=mname]', m).value.trim() : ingredient(+v)?.name, key = name?.toLowerCase(), above = first.get(key);
+    $('[data-out=mdup]', m).textContent = key && above ? `${name} sudah ada di atas (${$('[name=mq]', above).value || '?'} ${$('.unit', above).textContent}). Tekan × jika berulang. Jika tidak, kuantitinya dicampur.` : '';
+    if (key && !above) first.set(key, m);
+  }
 }
 /** Refreshes one recipe line after its ingredient is chosen. */
 function rematch(m, fill) {
@@ -246,6 +257,7 @@ function rematch(m, fill) {
   $('.newitem', m).hidden = v !== 'new'; $('[name=mq]', m).hidden = !v; $('.unit', m).textContent = v ? unit : '';
   if (fill) $('[name=mq]', m).value = qty ?? '';
   $('[data-out=mnote]', m).textContent = !v ? '' : l.qty && qty == null ? `Resipi tulis ${l.qty} ${l.unit}. Isi berapa ${unit}.` : l.note ? `Anggaran: ${l.note}. Betulkan jika perlu.` : '';
+  markRepeats();
 }
 /** Step 2: save the new ingredients, then open the cost form with everything filled in. */
 async function useMatches(f) {
@@ -349,6 +361,7 @@ const actions = {
   close: () => dlg.close(), signout: async () => { await signOut(); location.reload(); },
   reload: () => start(),
   ordersof: b => { const c = db.customers.find(x => x.email === b.dataset.email); search = c.name; only = c.order_ids; filter = 'all'; location.hash = 'orders'; },
+  rmmatch: b => { b.closest('.match').remove(); markRepeats(); },
   rmrow: b => { b.closest('.pair').remove(); if ($('#costing')) recount(); },
   addrow: () => append('#extras', extraRow()), addsize: () => append('#sizes', sizeRow()), addmethod: () => append('#methods', methodRow()), additem: b => { const base = !!b.dataset.base; append(base ? '#items-base' : '#items-own', itemRow(base)); recount(); },
   invoice: async b => { const o = await call('admin_issue_invoice', { id: idOf(b) }); setOrder(o); openOrder(o.id); toast(`Invois ${o.invoice_no} telah dibuat`); },
@@ -409,6 +422,7 @@ document.addEventListener('input', e => {
     t.classList.toggle('changed', edits.has(t.dataset.edit)); $('#savebar').hidden = !edits.size; $('#savebar span').textContent = edits.size;
   }
   if (t.id === 'search') { search = t.value; only = null; list(); }
+  if (t.form?.id === 'match') markRepeats();
   if (t.form?.id === 'ingredient') unitCost();
   if (t.form?.id === 'costing') { if (['markup', 'price'].includes(t.name)) t.form.dataset.by = t.name; recount(); }
 });
