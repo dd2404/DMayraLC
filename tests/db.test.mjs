@@ -1,0 +1,34 @@
+import {make,ADMIN,OTHER} from './db.mjs'; import assert from 'node:assert/strict'; import {test} from 'node:test'; import {randomUUID as u} from 'node:crypto';
+const {db,call}=await make();
+const ord=(o={})=>({token:u(),name:'Ali',phone:'0'+(100000000+Math.floor(Math.random()*8e8)),address:'x',method:'Pos: J&T',lines:[{product_id:2,variant:'Whole',qty:2},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet','Mango Cheese','Coffee Cheese','Chocolate Cheese','Chocolate Cadbury']}],expected_total:44000,...o});
+const bad=(p,re)=>assert.rejects(p,e=>{assert.match(e.message,re);return true});
+test('database rules',async()=>{
+ const c=await call(null,'catalog'); assert.equal(c.products.length,12); assert.ok(!('bank' in c.settings));
+ const o=ord(); const r=await call(null,'place_order',o); assert.deepEqual(await call(null,'place_order',o),r);
+ const line=l=>ord({lines:[l],expected_total:0});
+ await bad(call(null,'place_order',ord({expected_total:1})),/Harga/);
+ await bad(call(null,'place_order',ord({method:'x'})),/kaedah/);
+ await bad(call(null,'place_order',ord({address:''})),/Alamat/);
+ await call(null,'place_order',ord({address:'',method:'Ambil sendiri: PBU'}));
+ await bad(call(null,'place_order',ord({lines:[],expected_total:0})),/sekurang/);
+ const cu=await call(null,'place_order',ord({lines:[],expected_total:0,custom:'Kek X'}));
+ for(const l of [{product_id:2,variant:'Whole',qty:0},{product_id:2,variant:'Whole'},{product_id:99,variant:'Whole',qty:1},{product_id:2,variant:'Q',qty:1},{product_id:2,qty:1},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet']},{product_id:1,variant:'Set',qty:1},{product_id:1,variant:'Set',qty:1,picks:Array(5).fill('Red Velvet')},{product_id:1,variant:'Set',qty:1,picks:['a','b','c','d','e']}]) await bad(call(null,'place_order',line(l)),/./);
+ for(const who of [null,OTHER]) for(const f of ['admin_load']) await bad(call(who,f),/permission denied|not an admin/);
+ for(const f of ['admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings']){await bad(call(OTHER,f,{id:1}),/not an admin/);await bad(call(null,f,{id:1}),/permission denied/)}
+ for(const f of ['next_number']) await bad(call(null,f,'INV'),/permission|exist/);
+ for(const t of ['orders','settings','admins','payments']) await bad(db.transaction(async t2=>{await t2.exec('set local role authenticated');await t2.query('select * from '+t)}),/permission denied/);
+ await bad(call(ADMIN,'admin_issue_invoice',{id:cu.id}),/RM0/);
+ let x=await call(ADMIN,'admin_update_order',{id:r.id,status:'confirmed',postage:1500,extras:[{label:'Diskaun',amount:-500}]}); assert.equal(x.total,45000);
+ x=await call(ADMIN,'admin_issue_invoice',{id:r.id}); assert.match(x.invoice_no,/^INV-\d{4}-0001$/); assert.equal((await call(ADMIN,'admin_issue_invoice',{id:r.id})).invoice_no,x.invoice_no);
+ x=await call(ADMIN,'admin_add_payment',{id:r.id,amount:20000,method:'Bank'}); assert.equal(x.paid,20000); assert.equal(x.payments[0].balance,25000);
+ await bad(call(ADMIN,'admin_add_payment',{id:r.id,amount:25001,method:'Bank'}),/more than/);
+ await bad(call(ADMIN,'admin_update_order',{id:r.id,extras:[{label:'d',amount:-40000}]}),/already paid/);
+ x=await call(ADMIN,'admin_void_payment',{payment_id:x.payments[0].id}); assert.equal(x.paid,0);
+ x=await call(ADMIN,'admin_add_payment',{id:r.id,amount:45000,method:'Tunai'}); assert.match(x.payments[1].receipt_no,/0002$/);
+ assert.equal((await call(null,'view_order',{token:o.token})).order.paid,45000); await bad(call(null,'view_order',{token:u()}),/tidak dijumpai/);
+ await bad(call(ADMIN,'admin_save_product',{category_id:2,name:'N',image:'javascript:x',variants:[{name:'W',price:1}]}),/photo/);
+ let k=await call(ADMIN,'admin_save_product',{category_id:2,name:'N',variants:[{name:'W',price:1}]}); assert.equal(k.products.length,13);
+ k=await call(ADMIN,'admin_delete_product',{id:2}); assert.equal((await call(ADMIN,'admin_load')).orders.find(z=>z.id===r.id).items[0].name,'Masam Manis');
+ await call(ADMIN,'admin_save_settings',{...k.settings,closes_on:'2020-01-01'}); await bad(call(null,'place_order',ord()),/ditutup/);
+ await call(ADMIN,'admin_save_settings',k.settings); const ph='0199999999',cq={lines:[{product_id:3,variant:'Loaf',qty:1}],expected_total:4000,phone:ph}; for(let i=0;i<5;i++)await call(null,'place_order',ord(cq)); await bad(call(null,'place_order',ord(cq)),/Terlalu/);
+});

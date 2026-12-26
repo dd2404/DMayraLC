@@ -1,0 +1,135 @@
+import { call } from './store.js';
+import { html, $, $$, put, rm, date, today, toast, busy, pageUrl, whatsapp } from './common.js';
+
+const DRAFT = 'dmayra-draft';
+const app = $('#app');
+let cat, draft = { qty: {}, combos: [], form: {} }, picks = {}, attempt = null;
+try { draft = { ...draft, ...JSON.parse(localStorage.getItem(DRAFT)) }; } catch { /* start fresh */ }
+const remember = () => { try { localStorage.setItem(DRAFT, JSON.stringify(draft)); } catch { /* private mode */ } };
+const product = id => cat.products.find(p => p.id === id);
+const key = (p, v) => `${p.id}|${v.name}`;
+
+/** The basket, checked against the current menu. */
+function lines() {
+  const out = [];
+  for (const p of cat.products.filter(p => p.available && !p.pick_count))
+    for (const v of p.variants) if (draft.qty[key(p, v)]) out.push({ p, v, qty: draft.qty[key(p, v)], picks: [] });
+  draft.combos.forEach((c, i) => {
+    const p = product(c.id), v = p?.variants.find(v => v.name === c.variant);
+    if (p?.available && v && c.picks.length === p.pick_count && c.picks.every(x => p.pick_options.includes(x))) out.push({ p, v, qty: c.qty, picks: c.picks, combo: i });
+  });
+  return out;
+}
+const total = () => lines().reduce((s, l) => s + l.v.price * l.qty, 0);
+const stepper = (attrs, qty, label) => html`<span class="step"><button type="button" data-d="-1" ${attrs} aria-label="Kurangkan ${label}" ${qty ? '' : 'disabled'}>−</button><output>${qty}</output><button type="button" data-d="1" ${attrs} aria-label="Tambah ${label}">+</button></span>`;
+const raw = s => html([s]);
+
+const card = p => html`<article class="cake ${p.available ? '' : 'off'} ${p.pick_count ? 'combo' : ''}">
+  ${p.image ? html`<img src="${p.image}" alt="${p.name}" loading="lazy">` : html`<div class="noimg"></div>`}
+  <div class="info"><h3>${p.name}</h3><p>${p.flavour}</p>
+  ${!p.available ? html`<p class="soldout">Habis ditempah</p>` : p.pick_count ? comboForm(p) : p.variants.map(v => html`<div class="size">
+    <span>${v.name}</span><b>${rm(v.price)}</b>${stepper(raw(`data-q="${p.id}" data-v="${p.variants.indexOf(v)}"`), draft.qty[key(p, v)] ?? 0, `${p.name} ${v.name}`)}</div>`)}
+  </div></article>`;
+
+function comboForm(p) {
+  const chosen = picks[p.id] ?? [], full = chosen.length === p.pick_count;
+  return html`<fieldset><legend>Pilih ${p.pick_count} jenis <b>(${chosen.length}/${p.pick_count})</b></legend><div class="chips">
+    ${p.pick_options.map((o, i) => html`<label><input type="checkbox" data-pick="${p.id}" value="${i}" ${chosen.includes(o) ? 'checked' : ''} ${full && !chosen.includes(o) ? 'disabled' : ''}><span>${o}</span></label>`)}</div></fieldset>
+    ${p.variants.map((v, i) => html`<button type="button" class="btn" data-combo="${p.id}" data-v="${i}" ${full ? '' : 'disabled'}>Tambah ${p.variants.length > 1 ? v.name : 'set'} · ${rm(v.price)}</button>`)}`;
+}
+
+function summary() {
+  const ls = lines();
+  put($('#basket'), html`<h2>Tempahan anda</h2>
+    ${ls.length ? html`<ul class="lines">${ls.map(l => html`<li><div><b>${l.p.name}</b> <span class="muted">${l.v.name}</span>${l.picks.length > 0 && html`<small>${l.picks.join(', ')}</small>`}</div>
+      <span>${rm(l.v.price * l.qty)}</span>${stepper(raw(l.combo === undefined ? `data-q="${l.p.id}" data-v="${l.p.variants.indexOf(l.v)}"` : `data-c="${l.combo}"`), l.qty, l.p.name)}</li>`)}</ul>`
+      : html`<p class="muted">Belum ada kek dipilih. Tekan + pada saiz kek yang anda mahu.</p>`}
+    <p class="total"><span>Jumlah</span><strong>${rm(total())}</strong></p>
+    <p class="muted">Kos pos dan packaging tidak termasuk. Kami akan maklumkan kemudian.</p>`);
+  const n = ls.reduce((s, l) => s + l.qty, 0);
+  put($('#bar'), html`<span>${n ? `${n} item` : 'Jumlah'} <strong>${rm(total())}</strong></span><a class="btn" href="#borang">Isi maklumat</a>`);
+  $('#send').textContent = `Hantar tempahan · ${rm(total())}`;
+}
+function renderCakes() {
+  put($('#cakes'), cat.categories.map(c => { const ps = cat.products.filter(p => p.category_id === c.id);
+    return ps.length > 0 && html`<section><h2>${c.name}</h2><p class="lead">${c.note}</p><div class="grid">${ps.map(card)}</div></section>`; }));
+}
+function needAddress() {
+  const m = cat.settings.methods.find(m => m.name === $('#f').elements.method.value);
+  $('#addr').hidden = !m?.address; $('#f').elements.address.required = !!m?.address;
+}
+function refresh(focus) { // redraw, then put keyboard focus back where it was
+  remember(); renderCakes(); summary();
+  if (focus) { const el = $(focus); (el?.disabled ? $(focus.replace('"-1"', '"1"')) : el)?.focus({ preventScroll: true }); }
+}
+
+function render() {
+  const s = cat.settings, closed = !s.open || (s.closes_on && today() > s.closes_on);
+  document.title = `${s.business}: ${s.title}`;
+  put($('#head'), html`<h1>${s.business}</h1><p>${s.title}</p>${s.closes_on && !closed && html`<p class="closes">Tempahan ditutup pada ${date(s.closes_on)}</p>`}`);
+  if (closed) return put(app, html`<section class="panel"><h2>Tempahan telah ditutup</h2><p>${s.notice}</p><p>Ada pertanyaan? <a href="${whatsapp(s.phone, 'Salam, saya ingin bertanya tentang kek lapis.')}">WhatsApp ${s.phone}</a></p></section>`);
+  put(app, html`${s.notice && html`<section class="panel notice">${s.notice}</section>`}
+    <section class="sizes"><figure><img src="images/saiz-whole.jpg" alt=""><figcaption><b>Whole</b> Sebiji kek penuh</figcaption></figure><figure><img src="images/saiz-loaf.jpg" alt=""><figcaption><b>Loaf</b> 1/5 daripada Whole</figcaption></figure></section>
+    <div class="cols"><div id="cakes"></div><aside id="basket" class="panel" aria-live="polite"></aside></div>
+    <form id="f" class="panel"><h2 id="borang">Maklumat anda</h2>
+      <div class="two"><label>Nama <input name="name" required maxlength="100" autocomplete="name"></label>
+      <label>No. telefon (WhatsApp) <input name="phone" type="tel" required maxlength="30" autocomplete="tel"></label></div>
+      <label>Kaedah penerimaan <select name="method" required><option value="">Pilih satu</option>${s.methods.map(m => html`<option>${m.name}</option>`)}</select></label>
+      <label id="addr">Alamat penghantaran <textarea name="address" rows="3" maxlength="500" autocomplete="street-address"></textarea><small>Jika ada lebih daripada satu alamat, hantar satu tempahan bagi setiap alamat.</small></label>
+      <label>Kek selain dalam senarai (jika ada) <textarea name="custom" rows="2" maxlength="500"></textarea><small>Saiz Whole sahaja. Kami akan maklumkan harganya.</small></label>
+      <label>Catatan (jika ada) <textarea name="note" rows="2" maxlength="500" placeholder="Contoh: Whole kek tetapi potong 4"></textarea></label>
+      <button class="btn big" id="send"></button></form>
+    <footer class="muted">Pertanyaan: <a href="${whatsapp(s.phone, 'Salam, saya ingin bertanya tentang kek lapis.')}">WhatsApp ${s.phone}</a></footer><div id="bar"></div>`);
+  for (const [k, v] of Object.entries(draft.form)) if ($('#f').elements[k]) $('#f').elements[k].value = v;
+  renderCakes(); summary(); needAddress();
+}
+
+app.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = Number(b.dataset.d);
+  if (b.dataset.q) {
+    const p = product(Number(b.dataset.q)), k = key(p, p.variants[b.dataset.v]);
+    draft.qty[k] = Math.min(99, Math.max(0, (draft.qty[k] ?? 0) + d));
+    refresh(`${b.closest('#basket') ? '#basket' : '#cakes'} [data-q="${p.id}"][data-v="${b.dataset.v}"][data-d="${d}"]`);
+  } else if (b.dataset.c) {
+    const c = draft.combos[b.dataset.c];
+    c.qty = Math.min(99, c.qty + d);
+    if (c.qty < 1) draft.combos.splice(b.dataset.c, 1);
+    refresh(`#basket [data-c="${b.dataset.c}"][data-d="${d}"]`);
+  } else if (b.dataset.combo) {
+    const p = product(Number(b.dataset.combo));
+    draft.combos.push({ id: p.id, variant: p.variants[b.dataset.v].name, picks: picks[p.id], qty: 1 });
+    picks[p.id] = []; refresh(); toast('Set kombo ditambah');
+  }
+});
+app.addEventListener('change', e => {
+  if (e.target.dataset.pick) {
+    const p = product(Number(e.target.dataset.pick)), o = p.pick_options[e.target.value], cur = picks[p.id] ?? [];
+    picks[p.id] = e.target.checked ? [...cur, o] : cur.filter(x => x !== o);
+    refresh(`[data-pick="${p.id}"][value="${e.target.value}"]`);
+  } else if (e.target.name === 'method') needAddress();
+});
+app.addEventListener('input', e => { if (e.target.form?.id === 'f') { draft.form = Object.fromEntries(new FormData(e.target.form)); remember(); } });
+app.addEventListener('submit', e => {
+  e.preventDefault();
+  busy($('#send'), async () => {
+    const f = Object.fromEntries(new FormData(e.target)), ls = lines();
+    if (!ls.length && !f.custom.trim()) throw new Error('Sila pilih sekurang-kurangnya satu kek.');
+    if ($('#addr').hidden) f.address = '';
+    const body = { ...f, expected_total: total(), lines: ls.map(l => ({ product_id: l.p.id, variant: l.v.name, qty: l.qty, picks: l.picks })) };
+    // Sending the same order again reuses its token, so a shaky connection can't create two orders.
+    const same = JSON.stringify(body);
+    if (attempt?.same !== same) attempt = { same, token: crypto.randomUUID() };
+    try {
+      const r = await call('place_order', { ...body, token: attempt.token });
+      localStorage.removeItem(DRAFT);
+      location.href = pageUrl('pesanan.html', { t: r.token, baru: 1 });
+    } catch (err) {
+      try { cat = await call('catalog'); render(); } catch { /* keep the current page */ }
+      throw err;
+    }
+  });
+});
+try { cat = await call('catalog'); render(); }
+catch (e) { put(app, html`<section class="panel"><h2>Maaf, senarai kek tidak dapat dimuatkan</h2><p>${e.message}</p></section>`); }
