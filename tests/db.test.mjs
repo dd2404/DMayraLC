@@ -46,7 +46,7 @@ test('database rules',async()=>{
  let n=await call(ADMIN,'admin_save_ingredient',{name:'Butter',price:1250,size:250,unit:'g',base_qty:500}); const b=n.ingredients[0].id;
  await bad(call(ADMIN,'admin_save_ingredient',{name:'X',price:1,size:0,unit:'g'}),/kandungan/);
  n=await call(ADMIN,'admin_save_recipe',{product_id:3,name:'Sisik Ikan',ingredients:'Butter',steps:'Kukus'}); assert.equal(n.recipes[0].steps,'Kukus');
- n=await call(ADMIN,'admin_save_costing',{product_id:3,name:'Sisik Ikan Whole',items:[{ingredient_id:b,qty:500.5}],labour:3000,utility:500,price:17000}); assert.equal(n.costings[0].items[0].qty,500.5);
+ n=await call(ADMIN,'admin_save_costing',{product_id:3,name:'Sisik Ikan Whole',items:[{ingredient_id:b,qty:500.5}],labour:3000,utility:500,price:17000,markup:37.5}); assert.equal(n.costings[0].markup,37.5); await bad(call(ADMIN,'admin_save_costing',{name:'Y',markup:-1}),/Peratus/); assert.equal(n.costings[0].items[0].qty,500.5);
  for(const items of [[{ingredient_id:999,qty:1}],[{ingredient_id:b,qty:0}],[{ingredient_id:b}]]) await bad(call(ADMIN,'admin_save_costing',{name:'Y',items}),/bahan/i);
  await bad(call(ADMIN,'admin_save_costing',{name:'Y',labour:-1}),/kurang/);
  await bad(call(ADMIN,'admin_delete_ingredient',{id:b}),/Sisik Ikan Whole/);
