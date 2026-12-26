@@ -11,7 +11,7 @@ try {
   document.title = `${no} ${o.name}`;
   put($('#app'), html`<div class="tools"><button class="btn" id="print">Cetak / Simpan PDF</button></div><article class="doc">
     <div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <header><div><h2>${s.business}</h2><p>${[s.address, s.phone, s.email].filter(Boolean).join('\n')}</p></div>
+    <header><div><img class="brand" src="images/logo-dark.svg" alt=""><p>${[s.business, s.address, s.phone, s.email].filter(Boolean).join('\n')}</p></div>
       <div class="right"><h1>${pay ? 'RESIT' : 'INVOIS'}</h1><p><b>${no}</b>\n${date(pay ? pay.paid_on : o.invoice_date)}\nTempahan ${orderNo(o.id)}</p></div></header>
     ${pay?.voided && html`<p class="stamp">DIBATALKAN</p>`}${o.status === 'cancelled' && !pay && html`<p class="stamp">TEMPAHAN DIBATALKAN</p>`}
     <p class="to"><small>${pay ? 'Diterima daripada' : 'Kepada'}</small><b>${o.name}</b>${`\n${o.phone}${o.address ? `\n${o.address}` : ''}`}</p>

@@ -23,7 +23,7 @@ async function start() {
 
 function render() {
   const t = tab(), fresh = db.orders.filter(o => o.status === 'new').length;
-  put(app, html`<header class="bar"><div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="wrap"><b>${db.settings.business}</b>
+  put(app, html`<header class="bar"><div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="wrap"><b><img src="images/icon.svg" alt="">${db.settings.business}</b>
     <nav>${Object.entries(TABS).map(([k, v]) => html`<a href="#${k}" ${k === t ? html`aria-current="page"` : ''}>${v}${k === 'orders' && fresh > 0 && html` <i class="n">${fresh}</i>`}</a>`)}</nav>
     <span class="row"><a href="index.html" target="_blank">View shop</a>${!isDemo && html`<button class="link" data-a="signout">Sign out</button>`}</span></div></header>
     <main class="wrap">${{ orders, baking, cakes, settings }[t]()}</main>`);

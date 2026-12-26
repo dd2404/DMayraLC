@@ -66,7 +66,7 @@ function refresh(focus) { // redraw, then put keyboard focus back where it was
 function render() {
   const s = cat.settings, closed = !s.open || (s.closes_on && today() > s.closes_on);
   document.title = `${s.business}: ${s.title}`;
-  put($('#head'), html`<h1>${s.business}</h1><p>${s.title}</p>${s.closes_on && !closed && html`<p class="closes">Tempahan ditutup pada ${date(s.closes_on)}</p>`}`);
+  put($('#head'), html`<h1><img src="images/logo.svg" width="480" height="442" alt="${s.business}"></h1><p>${s.title}</p>${s.closes_on && !closed && html`<p class="closes">Tempahan ditutup pada ${date(s.closes_on)}</p>`}`);
   if (closed) return put(app, html`<section class="panel"><h2>Tempahan telah ditutup</h2><p>${s.notice}</p><p>Ada pertanyaan? <a href="${whatsapp(s.phone, 'Salam, saya ingin bertanya tentang kek lapis.')}">WhatsApp ${s.phone}</a></p></section>`);
   put(app, html`${s.notice && html`<section class="panel notice">${s.notice}</section>`}
     <section class="sizes"><figure><img src="images/saiz-whole.jpg" alt=""><figcaption><b>Whole</b> Sebiji kek penuh</figcaption></figure><figure><img src="images/saiz-loaf.jpg" alt=""><figcaption><b>Loaf</b> 1/5 daripada Whole</figcaption></figure></section>
