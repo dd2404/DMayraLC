@@ -50,7 +50,15 @@ function comboForm(p) {
   const chosen = picks[p.id] ?? [], full = chosen.length === p.pick_count;
   return html`<fieldset><legend>Pilih ${p.pick_count} jenis <b>(${chosen.length}/${p.pick_count})</b></legend><div class="chips">
     ${p.pick_options.map((o, i) => html`<label><input type="checkbox" data-pick="${p.id}" value="${i}" ${chosen.includes(o) ? 'checked' : ''} ${full && !chosen.includes(o) ? 'disabled' : ''}><span>${o}</span></label>`)}</div></fieldset>
-    ${p.variants.map((v, i) => html`<button type="button" class="btn" data-combo="${p.id}" data-v="${i}" ${full && left(p, v) > 0 ? '' : 'disabled'}>Tambah ${p.variants.length > 1 ? v.name : 'set'} · ${rm(v.price)}</button>${stockNote(v)}`)}`;
+    ${p.variants.map((v, i) => html`<button type="button" class="btn" data-combo="${p.id}" data-v="${i}" ${left(p, v) > 0 ? '' : 'disabled'}>Tambah ${p.variants.length > 1 ? v.name : 'set'} · ${rm(v.price)}</button>${stockNote(v)}`)}
+    ${chosen.length > 0 && html`<p class="picknote" role="status">${pickNote(p)} <button type="button" class="link" data-clear="${p.id}">Kosongkan pilihan</button></p>`}`;
+}
+/** What the customer still has to do before the chosen flavours become a set in the basket. */
+function pickNote(p) {
+  const n = (picks[p.id] ?? []).length;
+  if (!p.variants.some(v => left(p, v) > 0)) return `Stok ${p.name} tidak cukup untuk set ini. Sila kosongkan pilihan.`;
+  return n === p.pick_count ? `${n} jenis sudah dipilih. Tekan "Tambah" untuk masukkan ke tempahan.`
+    : `${p.name} mesti ${p.pick_count} jenis. Anda baru pilih ${n}, sila pilih ${p.pick_count - n} lagi.`;
 }
 
 function summary() {
@@ -133,8 +141,11 @@ app.addEventListener('click', e => {
     refresh(`#basket [data-c="${b.dataset.c}"][data-d="${d}"]`);
   } else if (b.dataset.combo) {
     const p = product(Number(b.dataset.combo));
+    if ((picks[p.id] ?? []).length !== p.pick_count) return toast(pickNote(p), true);
     draft.combos.push({ id: p.id, variant: p.variants[b.dataset.v].name, picks: picks[p.id], qty: 1 });
     picks[p.id] = []; refresh(); toast('Set kombo ditambah');
+  } else if (b.dataset.clear) {
+    picks[b.dataset.clear] = []; refresh(`[data-pick="${b.dataset.clear}"]`);
   }
 });
 app.addEventListener('change', e => {
@@ -154,6 +165,9 @@ app.addEventListener('submit', e => {
   });
   busy($('#send'), async () => {
     const { to, ...f } = Object.fromEntries(new FormData(e.target)), ls = lines(), r = me.recipients.find(x => x.id === +to);
+    // Flavours ticked but never added as a set would otherwise be left out of the order without a word.
+    const waiting = cat.products.find(p => p.available && p.pick_count && picks[p.id]?.length);
+    if (waiting) { $(`[data-combo="${waiting.id}"]`).scrollIntoView({ block: 'center' }); throw new Error(pickNote(waiting)); }
     if (r) Object.assign(f, { to_name: r.name, to_phone: r.phone, address: r.address });
     f.save = f.save === 'on';
     if (!ls.length && !f.custom.trim()) throw new Error('Sila pilih sekurang-kurangnya satu kek.');
