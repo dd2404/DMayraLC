@@ -45,6 +45,7 @@ Supabase menu names change sometimes; if one looks different, search for the nea
 - **Resipi > Tambah dari PDF** reads the cake name, ingredients and steps out of a PDF. It handles many recipes in one file, but not scans or photos. The PDFs are stored privately in Supabase.
 - A cake marked **Tiada** is hidden from customers.
 - **Tetapan > Bayaran** holds the bank account, account holder and QR picture. Customers see them on their order page and invoice until the order is fully paid.
+- **Resipi > Kira kos resipi ini** fills a cost calculation from a recipe's ingredients. New ingredients can be priced on the way.
 - Changing a price does not change past orders.
 - Stock: an order takes from it, and cancelling the order puts it back. A size with an empty stock box is made to order and never runs out.
 - Free Supabase projects can pause after about a week without use. If that happens, press **Restore** in Supabase. Check this before each festive season.
