@@ -17,6 +17,12 @@ const cat = db => ({ settings: db.settings, categories: db.categories, products:
 const byName = l => [...l].sort((a, b) => a.name.localeCompare(b.name));
 const kitchen = db => ({ recipes: byName(db.recipes), ingredients: byName(db.ingredients), costings: byName(db.costings) });
 const upsert = (list, row) => { const i = list.findIndex(x => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push({ ...row, id: Math.max(0, ...list.map(x => x.id)) + 1 }); };
+const addStock = (db, id, variant, delta) => {
+  const pr = db.products.find(x => x.id === id), v = pr?.variants.find(x => x.name === variant);
+  if (v?.stock == null) return false;
+  if (v.stock + delta < 0) fail(v.stock ? `Stok ${pr.name} (${variant}) tidak mencukupi. Tinggal ${v.stock} sahaja.` : `${pr.name} (${variant}) telah habis.`);
+  v.stock += delta; return true;
+};
 const find = (db, id) => db.orders.find(o => o.id === id) ?? fail('Tempahan tidak dijumpai.');
 
 const fns = {
@@ -25,7 +31,7 @@ const fns = {
     const old = db.orders.find(o => o.token === p.token);
     if (old) return old;
     const items = p.lines.map(l => { const pr = db.products.find(x => x.id === l.product_id) ?? fail('Satu kek tidak lagi ditawarkan.');
-      return { name: pr.name, variant: l.variant, price: pr.variants.find(v => v.name === l.variant).price, qty: l.qty, picks: l.picks ?? [] }; });
+      return { product_id: pr.id, stocked: addStock(db, pr.id, l.variant, -l.qty), name: pr.name, variant: l.variant, price: pr.variants.find(v => v.name === l.variant).price, qty: l.qty, picks: l.picks ?? [] }; });
     const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
     if (subtotal !== p.expected_total) fail('Harga telah berubah. Sila semak jumlah baharu dan hantar semula.');
     const o = { id: ++db.n.order, token: p.token, name: p.name, phone: p.phone, address: p.address, method: p.method, custom: p.custom, note: p.note,
@@ -40,6 +46,7 @@ const fns = {
     next.total = next.subtotal + next.postage + next.extras.reduce((s, x) => s + x.amount, 0);
     if (next.total < 0) fail('Jumlah tidak boleh kurang daripada RM0.');
     if (next.total < view(db, o).paid) fail('Jumlah tidak boleh kurang daripada bayaran yang telah diterima.');
+    if ((next.status === 'cancelled') !== (o.status === 'cancelled')) for (const i of o.items) if (i.stocked) addStock(db, i.product_id, i.variant, o.status === 'cancelled' ? -i.qty : i.qty);
     return view(db, Object.assign(o, next));
   },
   admin_issue_invoice(db, p) {
@@ -59,6 +66,14 @@ const fns = {
   admin_save_category(db, p) { upsert(db.categories, p); return cat(db); },
   admin_delete_category(db, p) { if (db.products.some(x => x.category_id === p.id)) fail('Pindahkan atau padam kek dalam kategori ini dahulu.'); db.categories = db.categories.filter(x => x.id !== p.id); return cat(db); },
   admin_save_product(db, p) { upsert(db.products, p); return cat(db); },
+  admin_save_prices(db, p) {
+    for (const { product_id, variant, was, ...change } of p.changes) {
+      const pr = db.products.find(x => x.id === product_id), v = pr?.variants.find(x => x.name === variant) ?? fail('Satu kek atau saiz telah berubah. Muat semula halaman ini.');
+      if ('stock' in change && (v.stock ?? null) !== was) fail(`Stok ${pr.name} (${variant}) baru berubah kerana tempahan. Semak semula, kemudian simpan.`);
+      Object.assign(v, change);
+    }
+    return cat(db);
+  },
   admin_delete_product(db, p) { db.products = db.products.filter(x => x.id !== p.id); return cat(db); },
   admin_save_recipe(db, p) { upsert(db.recipes, p); return kitchen(db); },
   admin_delete_recipe(db, p) { db.recipes = db.recipes.filter(x => x.id !== p.id); return kitchen(db); },

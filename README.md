@@ -39,6 +39,7 @@ Supabase menu names change sometimes; if one looks different, search for the nea
 - Customers' names, phones and addresses, and your recipes and costs, are in Supabase, not on GitHub. Only an admin login can read recipes and costs.
 - An order link opens that customer's order, invoice and receipts, so it should only go to that customer.
 - Changing a price does not change past orders.
+- Stock: an order takes from it, and cancelling the order puts it back. A size with an empty stock box is made to order and never runs out.
 - Free Supabase projects can pause after about a week without use. If that happens, press **Restore** in Supabase. Check this before each festive season.
 - The free plan has no automatic backups. In Supabase, open **Table Editor** and export `orders`, `payments`, `recipes`, `ingredients` and `costings` after each season.
 

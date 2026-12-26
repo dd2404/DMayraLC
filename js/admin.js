@@ -4,8 +4,9 @@ import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStag
 const app = $('#app'), dlg = $('#dlg');
 const LABEL = { new: 'Belum', confirmed: 'Proses', done: 'Selesai', cancelled: 'Batal' };
 const FILTERS = { open: 'Belum selesai (semua)', unpaid: 'Belum selesai bayar', unsent: 'Belum dihantar / diambil', all: 'Semua tempahan', new: 'Status: Belum', confirmed: 'Status: Proses', done: 'Status: Selesai', cancelled: 'Status: Batal' };
-const TABS = { orders: 'Tempahan', baking: 'Senarai bakar', cakes: 'Kek & harga', recipes: 'Resipi', costs: 'Kira kos', settings: 'Tetapan' };
+const TABS = { orders: 'Tempahan', baking: 'Senarai bakar', cakes: 'Kek, harga & stok', recipes: 'Resipi', costs: 'Kira kos', settings: 'Tetapan' };
 let db, filter = 'open', search = '', known = null;
+let edits = new Map(); // prices and stock typed but not saved yet
 const tab = () => (TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'orders');
 const setData = d => { Object.assign(db, d); render(); };
 const setOrder = o => { db.orders = db.orders.map(x => (x.id === o.id ? o : x)); render(); };
@@ -88,24 +89,36 @@ function openOrder(id) {
 function baking() {
   const todo = db.orders.filter(shows.open), m = new Map(), combo = new Map();
   const add = (map, a, b, n) => { const r = map.get(a) ?? {}; r[b] = (r[b] ?? 0) + n; map.set(a, r); };
-  for (const o of todo) for (const i of o.items) { if (i.picks.length) i.picks.forEach(p => add(combo, p, 'n', i.qty)); else add(m, i.name, i.variant, i.qty); }
+  let fromStock = 0;
+  for (const o of todo) for (const i of o.items) { if (i.stocked) fromStock += i.qty; else if (i.picks.length) i.picks.forEach(p => add(combo, p, 'n', i.qty)); else add(m, i.name, i.variant, i.qty); }
   const sizes = [...new Set([...m.values()].flatMap(Object.keys))], custom = todo.filter(o => o.custom);
   const sorted = map => [...map].sort((a, b) => a[0].localeCompare(b[0]));
-  return html`<h1>Senarai bakar</h1><p class="muted">Semua kek dalam tempahan berstatus Belum atau Proses (${todo.length} tempahan).</p>
-    ${!todo.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
+  return html`<h1>Senarai bakar</h1><p class="muted">Semua kek dalam tempahan berstatus Belum atau Proses (${todo.length} tempahan).${fromStock > 0 && ` Tidak termasuk ${fromStock} kek yang diambil daripada stok sedia ada.`}</p>
+    ${!m.size && !combo.size && !custom.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
     ${m.size > 0 && html`<table class="bake"><thead><tr><th>Kek</th>${sizes.map(s => html`<th>${s}</th>`)}</tr></thead><tbody>${sorted(m).map(([n, r]) => html`<tr><td>${n}</td>${sizes.map(s => html`<td>${r[s] ?? '–'}</td>`)}</tr>`)}</tbody></table>`}
     ${combo.size > 0 && html`<h2>Untuk set kombo</h2><table class="bake"><thead><tr><th>Perisa</th><th>Bilangan</th></tr></thead><tbody>${sorted(combo).map(([n, r]) => html`<tr><td>${n}</td><td>${r.n}</td></tr>`)}</tbody></table>`}
     ${custom.length > 0 && html`<h2>Permintaan khas</h2><ul>${custom.map(o => html`<li>${orderNo(o.id)} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
 }
 
 // ---------- cakes ----------
-const cakes = () => html`<div class="head"><h1>Kek & harga</h1><span class="row"><button class="btn" data-a="cake">Tambah kek</button><button class="btn ghost" data-a="cat">Tambah kategori</button></span></div>
-  <p class="muted">Tukar kepada “Tiada” jika kek habis atau belum dibuat. Pelanggan masih nampak kek itu, tetapi tidak boleh menempahnya.</p>
+const editKey = (p, v, field) => JSON.stringify([p.id, v.name, field]);
+const priceInput = (p, v, field, label, value) => { const k = editKey(p, v, field);
+  return html`<label>${label} <input data-edit="${k}" inputmode="${field === 'price' ? 'decimal' : 'numeric'}" aria-label="${label} ${p.name} ${v.name}" value="${edits.get(k)?.value ?? value}" ${field === 'stock' ? html`placeholder="–"` : ''} class="${edits.has(k) ? 'changed' : ''}"></label>`; };
+function stockTotals() {
+  const t = new Map();
+  for (const p of db.products) for (const v of p.variants) if (v.stock != null) t.set(v.name, (t.get(v.name) ?? 0) + v.stock);
+  return t.size > 0 && html`<div class="stats">${[...t].map(([n, q]) => html`<div><small>Stok ${n}</small><b>${q}</b></div>`)}</div>`;
+}
+const cakes = () => html`<div class="head"><h1>Kek, harga & stok</h1><span class="row"><button class="btn" data-a="cake">Tambah kek</button><button class="btn ghost" data-a="cat">Tambah kategori</button></span></div>
+  <p class="muted">Taip harga atau stok baharu bagi setiap kek, kemudian tekan Simpan. Kosongkan stok jika kek dibuat ikut tempahan. Stok ditolak sendiri bila pelanggan menempah, dan 0 bermaksud habis.</p>
+  ${stockTotals()}
   ${db.categories.map(c => html`<section><div class="head"><h2>${c.name}</h2><button class="link" data-a="cat" data-id="${c.id}">Edit kategori</button></div>
-    <div class="cakelist">${db.products.filter(p => p.category_id === c.id).map(p => html`<div>${p.image ? html`<img src="${p.image}" alt="">` : html`<span class="noimg"></span>`}<span><b>${p.name}</b><small>${p.variants.map(v => `${v.name} ${rm(v.price)}`).join(' · ')}</small></span>
+    <div class="cakelist">${db.products.filter(p => p.category_id === c.id).map(p => html`<div>${p.image ? html`<img src="${p.image}" alt="">` : html`<span class="noimg"></span>`}<span><b>${p.name}</b></span>
       <select class="pick avail-${p.available ? 'yes' : 'no'}" data-avail="${p.id}" aria-label="Ada atau tiada: ${p.name}"><option value="1">Ada</option><option value="" ${p.available ? '' : 'selected'}>Tiada</option></select>
-      <button class="btn ghost" data-a="cake" data-id="${p.id}">Edit</button><button class="link danger" data-a="delcake" data-id="${p.id}" aria-label="Padam ${p.name}">Padam</button></div>`)}</div></section>`)}`;
-const sizeRow = (v = { name: '', price: '' }) => html`<div class="pair"><input name="vn" aria-label="Saiz" placeholder="Saiz, contoh: Whole" value="${v.name}" maxlength="40"><input name="vp" aria-label="Harga RM" inputmode="decimal" placeholder="0.00" value="${v.price === '' ? '' : money(v.price)}"><button type="button" class="x" data-a="rmrow" aria-label="Buang">×</button></div>`;
+      <button class="btn ghost" data-a="cake" data-id="${p.id}">Edit</button><button class="link danger" data-a="delcake" data-id="${p.id}" aria-label="Padam ${p.name}">Padam</button>
+      <div class="prices">${p.variants.map(v => html`<div><b>${v.name}</b>${priceInput(p, v, 'price', 'Harga (RM)', money(v.price))}${priceInput(p, v, 'stock', 'Stok', v.stock ?? '')}</div>`)}</div></div>`)}</div></section>`)}
+  <p id="savebar" ${edits.size ? '' : 'hidden'}><button class="link" data-a="undoprices">Batal</button><button class="btn" data-a="saveprices">Simpan harga dan stok (<span>${edits.size}</span>)</button></p>`;
+const sizeRow = (v = { name: '', price: '' }) => html`<div class="pair" data-stock="${v.stock ?? ''}"><input name="vn" aria-label="Saiz" placeholder="Saiz, contoh: Whole" value="${v.name}" maxlength="40"><input name="vp" aria-label="Harga RM" inputmode="decimal" placeholder="0.00" value="${v.price === '' ? '' : money(v.price)}"><button type="button" class="x" data-a="rmrow" aria-label="Buang">×</button></div>`;
 function editCake(id) {
   const p = db.products.find(x => x.id === id) ?? { name: '', flavour: '', image: '', variants: [{ name: 'Whole', price: '' }, { name: 'Loaf', price: '' }], pick_count: 0, pick_options: [], available: true };
   show(html`${head(id ? 'Edit kek' : 'Tambah kek')}<form id="cake" data-id="${id ?? ''}">
@@ -219,6 +232,19 @@ const actions = {
   addrow: () => append('#extras', extraRow()), addsize: () => append('#sizes', sizeRow()), addmethod: () => append('#methods', methodRow()), additem: () => { append('#items', itemRow()); recount(); },
   invoice: async b => { const o = await call('admin_issue_invoice', { id: idOf(b) }); setOrder(o); openOrder(o.id); toast(`Invois ${o.invoice_no} telah dibuat`); },
   void: async b => { if (!confirm('Batalkan resit ini? Jumlahnya akan dikira belum dibayar semula. Nombor resit kekal dalam rekod.')) return; const o = await call('admin_void_payment', { payment_id: idOf(b) }); setOrder(o); openOrder(o.id); },
+  undoprices: () => { edits.clear(); render(); },
+  saveprices: async () => {
+    const changes = [...edits].map(([k, { value, was }]) => { const [product_id, variant, field] = JSON.parse(k), name = `${db.products.find(p => p.id === product_id)?.name} (${variant})`;
+      if (field === 'price') { if (!value.trim()) throw new Error(`Masukkan harga untuk ${name}.`); return { product_id, variant, price: amount(value, name) }; }
+      if (!/^\d{0,4}$/.test(value.trim())) throw new Error(`Stok ${name}: masukkan nombor bulat seperti 5, atau kosongkan.`);
+      return { product_id, variant, stock: value.trim() === '' ? null : +value, was }; });
+    try { const next = await call('admin_save_prices', { changes }); edits.clear(); setData(next); toast('Harga dan stok disimpan'); }
+    catch (e) { // show the latest stock next to what was typed, so it can be checked and saved again
+      db = await call('admin_load').catch(() => db);
+      for (const [k, x] of edits) { const [id, variant, field] = JSON.parse(k), v = db.products.find(p => p.id === id)?.variants.find(y => y.name === variant); if (!v) edits.delete(k); else if (field === 'stock' && (v.stock ?? null) !== x.was) edits.delete(k); }
+      render(); throw e;
+    }
+  },
   cake: b => editCake(idOf(b)), cat: b => editCat(idOf(b)), recipe: b => openRecipe(idOf(b)), editrecipe: b => editRecipe(idOf(b)), ingredient: b => editIngredient(idOf(b)),
   costing: b => editCosting(idOf(b), b.dataset.copy && +b.dataset.copy),
   delcake: b => remove('admin_delete_product', `Padam ${db.products.find(p => p.id === idOf(b)).name} dari kedai? Tempahan lama, resipi dan kiraan kos tidak terjejas.`, 'Kek telah dipadam')(b),
@@ -236,7 +262,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'filter') { filter = t.value; list(); }
-  if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
+  if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); if (t.dataset.set === 'status') { db = await call('admin_load'); render(); } /* cancelling changes stock */ toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
   if (t.dataset.avail) busy(t, async () => { const p = db.products.find(x => x.id === +t.dataset.avail); try { setData(await call('admin_save_product', { ...p, available: !!t.value })); toast(`${p.name}: ${t.value ? 'Ada' : 'Tiada'}`); } catch (err) { render(); throw err; } });
   if (t.form?.id === 'costing' && t.name === 'product_id') { // start from the shop's own name and price
     const p = db.products.find(x => x.id === +t.value), e2 = t.form.elements;
@@ -247,6 +273,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.dataset.edit) {
+    const [id, variant, field] = JSON.parse(t.dataset.edit), v = db.products.find(p => p.id === id).variants.find(x => x.name === variant);
+    if (t.value === (field === 'price' ? money(v.price) : String(v.stock ?? ''))) edits.delete(t.dataset.edit); else edits.set(t.dataset.edit, { value: t.value, was: edits.get(t.dataset.edit)?.was ?? v.stock ?? null });
+    t.classList.toggle('changed', edits.has(t.dataset.edit)); $('#savebar').hidden = !edits.size; $('#savebar span').textContent = edits.size;
+  }
   if (t.id === 'search') { search = t.value; list(); }
   if (t.form?.id === 'costing') { if (['profit', 'price'].includes(t.name)) t.form.dataset.by = t.name; recount(); }
 });
@@ -261,7 +292,7 @@ const forms = {
   cake: async f => {
     const e = f.elements, id = formId(f), old = db.products.find(p => p.id === id);
     const p = { id, name: e.name.value, flavour: e.flavour.value, category_id: +e.category_id.value, available: old?.available ?? true, image: old?.image ?? '',
-      variants: rows($('#sizes'), 'vn', 'vp').map(([n, v]) => { if (!v.value.trim()) throw new Error(`Masukkan harga untuk ${n.value || 'setiap saiz'}.`); return { name: n.value.trim(), price: amount(v.value, n.value) }; }),
+      variants: rows($('#sizes'), 'vn', 'vp').map(([n, v]) => { if (!v.value.trim()) throw new Error(`Masukkan harga untuk ${n.value || 'setiap saiz'}.`); const { stock } = n.closest('.pair').dataset; return { name: n.value.trim(), price: amount(v.value, n.value), stock: stock ? +stock : null }; }),
       pick_count: +e.pick_count.value, pick_options: [...new Set(e.pick_options.value.split('\n').map(x => x.trim()).filter(Boolean))] };
     if (e.photo.files[0]) p.image = await uploadPhoto(e.photo.files[0]);
     setData(await call('admin_save_product', p)); dlg.close(); toast('Kek disimpan');

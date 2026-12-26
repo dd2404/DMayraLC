@@ -20,29 +20,43 @@ function lines() {
   });
   return out;
 }
+/** How many more of this size can be added. Sizes without a stock number are made to order. */
+const inBasket = (p, v) => (p.pick_count ? draft.combos.filter(c => c.id === p.id && c.variant === v.name).reduce((s, c) => s + c.qty, 0) : draft.qty[key(p, v)] ?? 0);
+const left = (p, v) => (v.stock ?? 9999) - inBasket(p, v);
+/** Trims a saved basket that asks for more than is left. */
+function fitStock() {
+  for (const p of cat.products) for (const v of p.variants) {
+    let over = -left(p, v);
+    if (over <= 0) continue;
+    if (!p.pick_count) draft.qty[key(p, v)] -= over;
+    else for (const c of draft.combos.filter(c => c.id === p.id && c.variant === v.name).reverse()) { const cut = Math.min(over, c.qty); c.qty -= cut; over -= cut; }
+  }
+  draft.combos = draft.combos.filter(c => c.qty > 0);
+}
+const stockNote = v => (v.stock === 0 ? html`<small class="soldout">Habis</small>` : v.stock <= 5 && v.stock != null && html`<small>Tinggal ${v.stock}</small>`);
 const total = () => lines().reduce((s, l) => s + l.v.price * l.qty, 0);
-const stepper = (attrs, qty, label) => html`<span class="step"><button type="button" data-d="-1" ${attrs} aria-label="Kurangkan ${label}" ${qty ? '' : 'disabled'}>−</button><output>${qty}</output><button type="button" data-d="1" ${attrs} aria-label="Tambah ${label}">+</button></span>`;
+const stepper = (attrs, qty, label, more) => html`<span class="step"><button type="button" data-d="-1" ${attrs} aria-label="Kurangkan ${label}" ${qty ? '' : 'disabled'}>−</button><output>${qty}</output><button type="button" data-d="1" ${attrs} aria-label="Tambah ${label}" ${more > 0 ? '' : 'disabled'}>+</button></span>`;
 const raw = s => html([s]);
 
 const card = p => html`<article class="cake ${p.available ? '' : 'off'} ${p.pick_count ? 'combo' : ''}">
   ${p.image ? html`<img src="${p.image}" alt="${p.name}" loading="lazy">` : html`<div class="noimg"></div>`}
   <div class="info"><h3>${p.name}</h3><p>${p.flavour}</p>
   ${!p.available ? html`<p class="soldout">Habis ditempah</p>` : p.pick_count ? comboForm(p) : p.variants.map(v => html`<div class="size">
-    <span>${v.name}</span><b>${rm(v.price)}</b>${stepper(raw(`data-q="${p.id}" data-v="${p.variants.indexOf(v)}"`), draft.qty[key(p, v)] ?? 0, `${p.name} ${v.name}`)}</div>`)}
+    <span>${v.name}${stockNote(v)}</span><b>${rm(v.price)}</b>${stepper(raw(`data-q="${p.id}" data-v="${p.variants.indexOf(v)}"`), draft.qty[key(p, v)] ?? 0, `${p.name} ${v.name}`, left(p, v))}</div>`)}
   </div></article>`;
 
 function comboForm(p) {
   const chosen = picks[p.id] ?? [], full = chosen.length === p.pick_count;
   return html`<fieldset><legend>Pilih ${p.pick_count} jenis <b>(${chosen.length}/${p.pick_count})</b></legend><div class="chips">
     ${p.pick_options.map((o, i) => html`<label><input type="checkbox" data-pick="${p.id}" value="${i}" ${chosen.includes(o) ? 'checked' : ''} ${full && !chosen.includes(o) ? 'disabled' : ''}><span>${o}</span></label>`)}</div></fieldset>
-    ${p.variants.map((v, i) => html`<button type="button" class="btn" data-combo="${p.id}" data-v="${i}" ${full ? '' : 'disabled'}>Tambah ${p.variants.length > 1 ? v.name : 'set'} · ${rm(v.price)}</button>`)}`;
+    ${p.variants.map((v, i) => html`<button type="button" class="btn" data-combo="${p.id}" data-v="${i}" ${full && left(p, v) > 0 ? '' : 'disabled'}>Tambah ${p.variants.length > 1 ? v.name : 'set'} · ${rm(v.price)}</button>${stockNote(v)}`)}`;
 }
 
 function summary() {
   const ls = lines();
   put($('#basket'), html`<h2>Tempahan anda</h2>
     ${ls.length ? html`<ul class="lines">${ls.map(l => html`<li><div><b>${l.p.name}</b> <span class="muted">${l.v.name}</span>${l.picks.length > 0 && html`<small>${l.picks.join(', ')}</small>`}</div>
-      <span>${rm(l.v.price * l.qty)}</span>${stepper(raw(l.combo === undefined ? `data-q="${l.p.id}" data-v="${l.p.variants.indexOf(l.v)}"` : `data-c="${l.combo}"`), l.qty, l.p.name)}</li>`)}</ul>`
+      <span>${rm(l.v.price * l.qty)}</span>${stepper(raw(l.combo === undefined ? `data-q="${l.p.id}" data-v="${l.p.variants.indexOf(l.v)}"` : `data-c="${l.combo}"`), l.qty, l.p.name, left(l.p, l.v))}</li>`)}</ul>`
       : html`<p class="muted">Belum ada kek dipilih. Tekan + pada saiz kek yang anda mahu.</p>`}
     <p class="total"><span>Jumlah</span><strong>${rm(total())}</strong></p>
     <p class="muted">Kos pos dan packaging tidak termasuk. Kami akan maklumkan kemudian.</p>`);
@@ -64,6 +78,7 @@ function refresh(focus) { // redraw, then put keyboard focus back where it was
 }
 
 function render() {
+  fitStock();
   const s = cat.settings, closed = !s.open || (s.closes_on && today() > s.closes_on);
   document.title = `${s.business}: ${s.title}`;
   put($('#head'), html`<h1><img src="images/logo.svg" width="650" height="647" alt="${s.business}"></h1><p>${s.title}</p>${s.closes_on && !closed && html`<p class="closes">Tempahan ditutup pada ${date(s.closes_on)}</p>`}`);
