@@ -1,15 +1,15 @@
 import { call } from './store.js';
-import { html, $, put, rm, date, orderNo, STATUS, deliveryStages, deliverTo, pageUrl, whatsapp, payInfo, shipping } from './common.js';
+import { html, $, put, rm, date, STATUS, deliveryStages, deliverTo, pageUrl, whatsapp, payInfo, shipping } from './common.js';
 const q = new URLSearchParams(location.search), t = q.get('t');
 const STEPS = ['new', 'confirmed', 'done'];
 try {
   const { order: o, settings: s } = await call('view_order', { token: t });
   const due = o.total - o.paid;
-  document.title = `Tempahan ${orderNo(o.id)}: ${s.business}`;
-  const msg = `Salam ${s.business}, saya ${o.name}. Ini tempahan saya ${orderNo(o.id)}, jumlah ${rm(o.total)}.\n${pageUrl('pesanan.html', { t })}`;
+  document.title = `Tempahan ${o.code}: ${s.business}`;
+  const msg = `Salam ${s.business}, saya ${o.name}. Ini tempahan saya ${o.code}, jumlah ${rm(o.total)}.\n${pageUrl('pesanan.html', { t })}`;
   put($('#app'), html`<section class="panel">
     ${q.has('baru') && html`<p class="ok"><b>Terima kasih, ${o.name}!</b> Tempahan anda telah diterima. Simpan pautan halaman ini untuk menyemak status.</p>`}
-    <h1>Tempahan ${orderNo(o.id)}</h1><p class="muted">${date(o.created_at)}</p>
+    <h1>Tempahan ${o.code}</h1><p class="muted">${date(o.created_at)}</p>
     ${o.status === 'cancelled' ? html`<p class="soldout">Tempahan ini telah dibatalkan.</p>` : html`<ol class="steps">${STEPS.map((x, i) => html`<li class="${i <= STEPS.indexOf(o.status) ? 'on' : ''}">${STATUS[x]}</li>`)}</ol>`}
     <a class="btn big" href="${whatsapp(s.phone, msg)}">Hantar kepada kami di WhatsApp</a>
     <ul class="lines plain">${o.items.map(i => html`<li><div><b>${i.qty} × ${i.name}</b> <span class="muted">${i.variant}</span>${i.picks.length > 0 && html`<small>${i.picks.join(', ')}</small>`}</div><span>${rm(i.price * i.qty)}</span></li>`)}

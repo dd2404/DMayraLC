@@ -1,6 +1,6 @@
 // Prints an invoice (?t=token) or a receipt (?t=token&r=payment id).
 import { call } from './store.js';
-import { html, $, put, rm, date, orderNo, deliverTo, payInfo, shipping } from './common.js';
+import { html, $, put, rm, date, deliverTo, payInfo, shipping } from './common.js';
 const q = new URLSearchParams(location.search);
 try {
   const { order: o, settings: s } = await call('view_order', { token: q.get('t') });
@@ -12,7 +12,7 @@ try {
   put($('#app'), html`<div class="tools"><button class="btn" id="print">Cetak / Simpan PDF</button></div><article class="doc">
     <div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <header><div><img class="brand" src="images/logo-dark.svg" alt=""><p>${[s.business, s.address, s.phone, s.email].filter(Boolean).join('\n')}</p></div>
-      <div class="right"><h1>${pay ? 'RESIT' : 'INVOIS'}</h1><p><b>${no}</b>\n${date(pay ? pay.paid_on : o.invoice_date)}\nTempahan ${orderNo(o.id)}</p></div></header>
+      <div class="right"><h1>${pay ? 'RESIT' : 'INVOIS'}</h1><p><b>${no}</b>\n${date(pay ? pay.paid_on : o.invoice_date)}${no !== o.code && `\nTempahan ${o.code}`}</p></div></header>
     ${pay?.voided && html`<p class="stamp">DIBATALKAN</p>`}${o.status === 'cancelled' && !pay && html`<p class="stamp">TEMPAHAN DIBATALKAN</p>`}
     <p class="to"><small>${pay ? 'Diterima daripada' : 'Kepada'}</small><b>${o.name}</b>${`\n${o.phone}${o.address && !o.to_name ? `\n${o.address}` : ''}`}</p>${!pay && o.to_name && html`<p class="to"><small>Dihantar kepada</small>${deliverTo(o)}</p>`}
     ${!pay && html`<dl class="ship">${shipping(o).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`}

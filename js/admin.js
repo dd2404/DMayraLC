@@ -1,6 +1,6 @@
 import { readLine, findIngredient, worthCounting, amountIn } from './ingredients.js';
 import { call, session, signIn, sendAdminReset, resetLink, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
-import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp, shipping } from './common.js';
+import { html, $, $$, put, rm, toSen, date, today, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp, shipping } from './common.js';
 
 const app = $('#app'), dlg = $('#dlg');
 const LABEL = { new: 'Belum', confirmed: 'Proses', done: 'Selesai', cancelled: 'Batal' };
@@ -48,13 +48,13 @@ function orders() {
     <input id="search" type="search" placeholder="Nama, telefon atau no. tempahan" aria-label="Cari tempahan" value="${search}"><button class="btn ghost" data-a="reload">Muat semula</button></div><div id="list"></div>`;
 }
 /** A dropdown that saves the order as soon as it changes. */
-const picker = (o, field, options, label) => html`<select class="pick ${field}-${o[field]}" data-set="${field}" data-id="${o.id}" aria-label="${label} ${orderNo(o.id)}">${Object.entries(options).map(([k, v]) => html`<option value="${k}" ${k === o[field] ? 'selected' : ''}>${v}</option>`)}</select>`;
+const picker = (o, field, options, label) => html`<select class="pick ${field}-${o[field]}" data-set="${field}" data-id="${o.id}" aria-label="${label} ${o.code}">${Object.entries(options).map(([k, v]) => html`<option value="${k}" ${k === o[field] ? 'selected' : ''}>${v}</option>`)}</select>`;
 const paidTag = o => (o.total > 0 && o.paid >= o.total ? html`<i class="tag good">Selesai bayar</i>` : o.paid ? html`<i class="tag warn">Baki ${rm(o.total - o.paid)}</i>` : html`<i class="tag">Belum bayar</i>`);
 function list() {
-  const s = search.trim().toLowerCase().replace(/^#0*/, ''), test = shows[filter] ?? (o => o.status === filter);
-  const found = db.orders.filter(o => test(o) && (only ? only.includes(o.id) : !s || [o.name, o.phone, o.to_name, o.to_phone, String(o.id), o.invoice_no, o.tracking].some(x => x?.toLowerCase().includes(s))));
+  const s = search.trim().toLowerCase(), test = shows[filter] ?? (o => o.status === filter);
+  const found = db.orders.filter(o => test(o) && (only ? only.includes(o.id) : !s || [o.name, o.phone, o.to_name, o.to_phone, o.code, o.tracking].some(x => x?.toLowerCase().includes(s))));
   put($('#list'), found.length ? html`<table class="orders"><thead><tr><th>Tempahan</th><th>Pelanggan</th><th>Kek</th><th>Jumlah</th><th>Bayaran</th><th>Status</th><th>Penghantaran</th></tr></thead><tbody>${found.map(o => html`<tr data-open="${o.id}">
-    <td><button class="link" data-order="${o.id}">${orderNo(o.id)}</button><small>${date(o.created_at)}</small></td><td>${o.name}<small>${o.phone}</small>${o.to_name && o.to_name !== o.name && html`<small>Untuk: ${o.to_name}</small>`}</td>
+    <td><button class="link" data-order="${o.id}">${o.code}</button><small>${date(o.created_at)}</small></td><td>${o.name}<small>${o.phone}</small>${o.to_name && o.to_name !== o.name && html`<small>Untuk: ${o.to_name}</small>`}</td>
     <td>${o.items.map(i => `${i.qty} × ${i.name} ${i.variant}`).join(', ')}${o.custom && html`<small>Kek lain: ${o.custom}</small>`}</td><td>${rm(o.total)}</td>
     <td>${paidTag(o)}</td><td>${picker(o, 'status', LABEL, 'Status')}</td><td>${picker(o, 'delivery', deliveryStages(o), 'Penghantaran')}<small>${o.method}</small></td></tr>`)}</tbody></table>`
     : html`<p class="empty">${db.orders.length ? 'Tiada tempahan yang sepadan.' : 'Belum ada tempahan. Kongsi pautan kedai anda dan tempahan akan muncul di sini.'}</p>`);
@@ -65,7 +65,7 @@ const extraRow = (x = { label: '', amount: '' }) => html`<div class="pair"><inpu
 function invoiceText(o, url) {
   const s = db.settings, due = o.total - o.paid, bank = [s.bank_name, s.bank_no, s.bank_holder].filter(Boolean);
   const block = (...rows) => rows.filter(Boolean).join('\n');
-  return [`Salam ${o.name}, ini invois ${o.invoice_no} untuk tempahan ${orderNo(o.id)}.`,
+  return [`Salam ${o.name}, ini invois ${o.invoice_no} untuk tempahan anda.`,
     block(...o.items.map(i => `${i.qty} × ${i.name} (${i.variant}): ${rm(i.price * i.qty)}${i.picks.length ? `\n   ${i.picks.join(', ')}` : ''}`), ...o.extras.map(x => `${x.label}: ${rm(x.amount)}`),
       o.postage > 0 && `Pos dan packaging: ${rm(o.postage)}`, `*Jumlah: ${rm(o.total)}*`, o.paid > 0 && `Telah dibayar: ${rm(o.paid)}`, o.paid > 0 && `*Baki: ${rm(due)}*`),
     due > 0 && bank.length && block('*Bayar ke:*', ...bank), block(...shipping(o).map(([k, v]) => `${k}: ${v}`)),
@@ -77,7 +77,7 @@ function openOrder(id) {
   const o = db.orders.find(x => x.id === id), due = o.total - o.paid, link = pageUrl('pesanan.html', { t: o.token }), top = dlg.open ? dlg.scrollTop : 0;
   const docUrl = r => pageUrl('dokumen.html', r ? { t: o.token, r } : { t: o.token });
   const sent = o.delivery !== 'pending' ? `\nPenghantaran: ${deliveryStages(o)[o.delivery]}${o.tracking ? ` (No. tracking: ${o.tracking})` : ''}` : '';
-  show(html`${head(`${orderNo(o.id)} ${o.name}`)}
+  show(html`${head(`${o.code} ${o.name}`)}
     <div class="two"><label>Status tempahan ${picker(o, 'status', LABEL, 'Status')}</label><label>${o.address ? 'Penghantaran' : 'Ambil sendiri'} ${picker(o, 'delivery', deliveryStages(o), 'Penghantaran')}</label></div>
     <p>Pembeli: ${o.name}, ${o.phone}\n${o.method}</p>${o.address && html`<p class="notice"><b>Hantar kepada:</b>\n${deliverTo(o)}</p>`}
     ${o.custom && html`<p class="notice"><b>Kek lain diminta:</b> ${o.custom}\nMasukkan harganya di bawah “Caj lain”.</p>`}${o.note && html`<p class="notice"><b>Catatan:</b> ${o.note}</p>`}
@@ -94,7 +94,7 @@ function openOrder(id) {
       ${!p.voided && html`<span class="row"><a class="btn ghost" target="_blank" href="${docUrl(p.id)}">Resit</a><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, terima kasih. Bayaran ${rm(p.amount)} telah diterima. Resit ${p.receipt_no}:\n${docUrl(p.id)}`)}">WhatsApp</a><button class="link" data-a="void" data-id="${p.id}">Batal resit</button></span>`}</div>`)}
     ${due > 0 && o.status !== 'cancelled' && html`<form id="pay" data-id="${o.id}"><div class="three"><label>Jumlah (RM) <input name="amount" inputmode="decimal" required value="${money(due)}"></label>
       <label>Cara bayaran <select name="method"><option>Pindahan bank</option><option>DuitNow QR</option><option>Tunai</option></select></label><label>Tarikh <input name="paid_on" type="date" required value="${today()}"></label></div><button class="btn">Sahkan bayaran dan buat resit</button></form>`}
-    <h3>Maklumkan pelanggan</h3><p class="row"><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, status tempahan ${orderNo(o.id)}: ${STATUS[o.status]}.${sent}\n${link}`)}">Hantar status melalui WhatsApp</a></p>`);
+    <h3>Maklumkan pelanggan</h3><p class="row"><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, status tempahan ${o.code}: ${STATUS[o.status]}.${sent}\n${link}`)}">Hantar status melalui WhatsApp</a></p>`);
   dlg.scrollTo(0, top);
 }
 
@@ -118,7 +118,7 @@ function baking() {
     ${!m.size && !combo.size && !custom.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
     ${m.size > 0 && html`<table class="bake"><thead><tr><th>Kek</th>${sizes.map(s => html`<th>${s}</th>`)}</tr></thead><tbody>${sorted(m).map(([n, r]) => html`<tr><td>${n}</td>${sizes.map(s => html`<td>${r[s] ?? '–'}</td>`)}</tr>`)}</tbody></table>`}
     ${combo.size > 0 && html`<h2>Untuk set kombo</h2><table class="bake"><thead><tr><th>Perisa</th><th>Bilangan</th></tr></thead><tbody>${sorted(combo).map(([n, r]) => html`<tr><td>${n}</td><td>${r.n}</td></tr>`)}</tbody></table>`}
-    ${custom.length > 0 && html`<h2>Permintaan khas</h2><ul>${custom.map(o => html`<li>${orderNo(o.id)} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
+    ${custom.length > 0 && html`<h2>Permintaan khas</h2><ul>${custom.map(o => html`<li>${o.code} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
 }
 
 // ---------- cakes ----------

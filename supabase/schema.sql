@@ -62,6 +62,7 @@ create index if not exists recipients_user on public.recipients(user_id);
 -- name and phone on an order are the buyer's; to_name and to_phone are the person receiving the cake.
 alter table public.orders add column if not exists user_id uuid references auth.users(id) on delete set null,
   add column if not exists to_name text not null default '', add column if not exists to_phone text not null default '',
+  add column if not exists code text unique, -- the number people see on the order, invoice and receipt
   add column if not exists ship_date date; -- the day the cake is posted or picked up, printed on the invoice
 create index if not exists orders_user on public.orders(user_id, created_at);
 
@@ -92,9 +93,15 @@ end $$;
 create or replace function public.my_today() returns date language sql stable set search_path = '' as $$
   select (now() at time zone 'Asia/Kuala_Lumpur')::date $$;
 
--- The number on invoices and receipts: DM, then the year, month and number of the order, such as DM2026/12/0001.
-create or replace function public.order_code(o public.orders) returns text language sql stable security definer set search_path = '' as $$
-  select 'DM' || to_char(o.created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY/MM/') || lpad(o.id::text, greatest(4, length(o.id::text)), '0') $$;
+-- The number of the next order: DM, the year and month, then its place in that month, such as DM2026/12/001.
+-- Each month starts again at 001. The lock makes two orders sent at once take turns. A cancelled order keeps its number.
+create or replace function public.next_code() returns text language plpgsql security definer set search_path = '' as $$
+declare v_month text := 'DM' || to_char(now() at time zone 'Asia/Kuala_Lumpur', 'YYYY/MM/'); v_n int;
+begin
+  perform pg_advisory_xact_lock(hashtext('order code'));
+  select coalesce(max(split_part(code, '/', 3)::int), 0) + 1 into v_n from public.orders where code like v_month || '%';
+  return v_month || lpad(v_n::text, greatest(3, length(v_n::text)), '0');
+end $$;
 
 create or replace function public.need_text(v text, label text, max_len int, required boolean default true) returns text
 language plpgsql immutable set search_path = '' as $$
@@ -241,8 +248,8 @@ begin
   if v_sub > 100000000 then raise exception 'Tempahan terlalu besar. Sila hubungi kami.'; end if;
   if v_sub is distinct from (p->>'expected_total')::bigint then raise exception 'Harga telah berubah. Sila semak jumlah baharu dan hantar semula.'; end if;
 
-  insert into public.orders (token, user_id, name, phone, to_name, to_phone, address, method, custom, note, items, subtotal, total)
-    values (v_token, buyer.user_id, buyer.name, buyer.phone, v_to, v_to_phone, v_addr, meth->>'name', v_custom, v_note, v_items, v_sub, v_sub)
+  insert into public.orders (code, token, user_id, name, phone, to_name, to_phone, address, method, custom, note, items, subtotal, total)
+    values (public.next_code(), v_token, buyer.user_id, buyer.name, buyer.phone, v_to, v_to_phone, v_addr, meth->>'name', v_custom, v_note, v_items, v_sub, v_sub)
     on conflict (token) do nothing;
   if found and v_addr <> '' and (p->>'save')::boolean then
     perform public.save_recipient(jsonb_build_object('label', p->>'label', 'name', v_to, 'phone', v_to_phone, 'address', v_addr));
@@ -313,7 +320,7 @@ begin
   if o.status = 'cancelled' then raise exception 'Tempahan ini telah dibatalkan.'; end if;
   if o.total = 0 then raise exception 'Masukkan harga dahulu. Jumlah masih RM0.00.'; end if;
   if o.invoice_no is null then
-    update public.orders set invoice_no = public.order_code(o), invoice_date = public.my_today() where id = o.id returning * into o;
+    update public.orders set invoice_no = o.code, invoice_date = public.my_today() where id = o.id returning * into o;
   end if;
   return public.order_json(o);
 end $$;
@@ -331,7 +338,7 @@ begin
   -- The first receipt has the order's own number; later ones end in -2, -3 and so on.
   select count(*) + 1 into v_n from public.payments where order_id = o.id;
   insert into public.payments (order_id, receipt_no, amount, method, paid_on, order_total, balance)
-    values (o.id, public.order_code(o) || case when v_n > 1 then '-' || v_n else '' end, v_amount, public.need_text(p->>'method', 'Cara bayaran', 60), coalesce((p->>'paid_on')::date, public.my_today()), o.total, v_due - v_amount);
+    values (o.id, o.code || case when v_n > 1 then '-' || v_n else '' end, v_amount, public.need_text(p->>'method', 'Cara bayaran', 60), coalesce((p->>'paid_on')::date, public.my_today()), o.total, v_due - v_amount);
   return public.order_json(o);
 end $$;
 
@@ -552,7 +559,7 @@ end $$;
 -- ---------- who may call what ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname in ('is_admin','require_admin','my_today','order_code','need_text','need_phone','catalog_json','order_json','catalog','place_order','view_order','my_account','save_profile','save_recipient','delete_recipient',
+    where n.nspname = 'public' and p.proname in ('is_admin','require_admin','my_today','next_code','need_text','need_phone','catalog_json','order_json','catalog','place_order','view_order','my_account','save_profile','save_recipient','delete_recipient',
       'admin_load','admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings',
       'kitchen_json','add_stock','admin_save_prices','admin_save_recipe','admin_add_recipes','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing','admin_save_defaults','request_reset','admin_start_reset')
   loop

@@ -1,5 +1,5 @@
 import { call, session, signOut, setPassword, resetCode, useResetCode, recovering, linkFailed } from './store.js';
-import { html, $, put, rm, date, orderNo, STATUS, toast, busy, pageUrl } from './common.js';
+import { html, $, put, rm, date, STATUS, toast, busy, pageUrl } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms, newPasswordForm } from './account.js';
 
 const app = $('#app');
@@ -10,7 +10,7 @@ function render() {
   if (!me.profile) return put(app, html`<section class="panel">${profileForm()}</section>`);
   const form = r => html`<form id="recipient" data-id="${r?.id}">${recipientFields(r)}<p class="row"><button class="btn">Simpan alamat</button><button type="button" class="link" data-a="cancel">Batal</button></p></form>`;
   put(app, html`<div class="head"><h1>Akaun saya</h1><span class="row"><a class="btn" href="index.html">Tempah kek</a><button class="link" data-a="signout">Log keluar</button></span></div>
-    <section class="panel"><h2>Tempahan saya</h2>${me.orders.length ? html`<ul class="lines plain">${me.orders.map(o => html`<li><div><a href="${pageUrl('pesanan.html', { t: o.token })}"><b>Tempahan ${orderNo(o.id)}</b></a> <span class="muted">${date(o.created_at)}</span>
+    <section class="panel"><h2>Tempahan saya</h2>${me.orders.length ? html`<ul class="lines plain">${me.orders.map(o => html`<li><div><a href="${pageUrl('pesanan.html', { t: o.token })}"><b>Tempahan ${o.code}</b></a> <span class="muted">${date(o.created_at)}</span>
         <small>${o.items.map(i => `${i.qty} × ${i.name} ${i.variant}`).join(', ') || o.custom}</small>${o.to_name && html`<small>Untuk: ${o.to_name}</small>`}</div><div class="right">${rm(o.total)}<small>${STATUS[o.status]}</small></div></li>`)}</ul>` : html`<p class="muted">Belum ada tempahan.</p>`}</section>
     <section class="panel"><h2>Alamat simpanan</h2><p class="muted">Simpan alamat sendiri, keluarga atau kawan. Pilih sahaja semasa menempah.</p>
       <ul class="lines plain">${me.recipients.map(r => html`<li class="addr">${editing === r.id ? form(r) : html`<div><b>${r.label}</b><p>${`${r.name}, ${r.phone}\n${r.address}`}</p></div><span class="row"><button class="link" data-a="edit" data-id="${r.id}" aria-label="Edit ${r.label}">Edit</button><button class="link danger" data-a="delete" data-id="${r.id}" aria-label="Padam ${r.label}">Padam</button></span>`}</li>`)}</ul>
