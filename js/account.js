@@ -4,11 +4,11 @@ import { html, whatsapp } from './common.js';
 
 /** Log in or register. mode: 'login' | 'register' | 'forgot' | 'sent' */
 export const authPanel = (mode, phone) => (mode === 'forgot' ? html`<form id="forgot"><h2 id="borang">Lupa kata laluan</h2>
-    <p class="muted">Masukkan emel akaun anda. Kami akan hantar pautan untuk menetapkan kata laluan baharu.</p>
+    <p class="muted">Masukkan emel akaun anda. Kami akan hantar pautan kata laluan baharu ke WhatsApp atau emel yang anda daftarkan.</p>
     <label>Emel <input name="email" type="email" required autocomplete="username"></label>
-    <button class="btn big">Hantar pautan</button><p class="swap"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button></p></form>`
-  : mode === 'sent' ? html`<h2 id="borang">Semak emel anda</h2><p>Jika emel itu berdaftar dengan kami, pautan untuk menetapkan kata laluan baharu akan sampai sebentar lagi. Semak folder Spam juga.</p>
-    <p class="row"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button><a href="${whatsapp(phone, 'Salam, saya terlupa kata laluan akaun tempahan saya, dan emel tidak sampai.')}">Emel tidak sampai? WhatsApp kami</a></p>`
+    <button class="btn big">Minta pautan</button><p class="swap"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button></p></form>`
+  : mode === 'sent' ? html`<h2 id="borang">Permintaan diterima</h2><p>Jika emel itu berdaftar, kami akan hantar pautan ke WhatsApp atau emel anda. Mahu lebih cepat? Beritahu kami di WhatsApp.</p>
+    <p class="row"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button><a href="${whatsapp(phone, 'Salam, saya terlupa kata laluan akaun tempahan saya. Boleh hantar pautan baharu?')}">WhatsApp kami</a></p>`
   : mode === 'register' ? html`<form id="register"><h2 id="borang">Daftar akaun</h2>
     <p class="muted">Sekali sahaja. Selepas ini nama, telefon dan alamat anda sudah tersimpan.</p>
     ${profileFields()}

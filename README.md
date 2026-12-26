@@ -28,9 +28,7 @@ Customers must log in to order. They can save several names, phones and addresse
    insert into public.admins select id from auth.users where email = 'YOUR-EMAIL';
    ```
 5. In **Authentication > Sign In / Providers > Email**, turn off **Confirm email**, then save. Supabase's free email service only sends to your own team, so with this on customers cannot register.
-   For **Lupa kata laluan** (password reset) to reach customers, also:
-   - **Authentication > URL Configuration**: set **Site URL** to your `akaun.html` address, and add your site address followed by `/**` to **Redirect URLs**.
-   - **Authentication > Emails > SMTP Settings**: turn on custom SMTP. With Gmail: host `smtp.gmail.com`, port `465`, your Gmail address as the username, and a Google app password (not your normal password).
+   Then deploy the function in `supabase/functions/reset-link` (**Edge Functions > Deploy a new function**, name `reset-link`, with **Verify JWT** off because it checks the admin's login itself). For the admin's own password reset, add your site address followed by `/**` under **Authentication > URL Configuration > Redirect URLs**.
 6. In **Project Settings**, find the **Project URL** and the **publishable key** (or "anon" key).
 7. On GitHub, open `js/config.js`, press the pencil, and paste both between the quotes. Commit.
    Never paste the **secret** or **service_role** key. The publishable key is safe to show.
@@ -42,7 +40,7 @@ Supabase menu names change sometimes; if one looks different, search for the nea
 ## Good to know
 
 - Customers' names, phones and addresses, and your recipes and costs, are in Supabase, not on GitHub. Only an admin login can read recipes and costs.
-- Forgotten customer passwords: there is no automatic reset email until you add your own email service in Supabase (**Authentication > Emails > SMTP Settings**).
+- Forgotten customer passwords: the customer presses **Lupa kata laluan?**, the request shows in **Pelanggan**, and **Reset kata laluan** there prepares a WhatsApp or email message with a one-time link.
 - An order link opens that customer's order, invoice and receipts, so it should only go to that customer.
 - **Resipi > Tambah dari PDF** reads the cake name, ingredients and steps out of a PDF. It handles many recipes in one file, but not scans or photos. The PDFs are stored privately in Supabase.
 - A cake marked **Tiada** is hidden from customers.

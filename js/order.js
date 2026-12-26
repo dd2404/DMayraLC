@@ -1,4 +1,4 @@
-import { call, session, signOut, sendReset } from './store.js';
+import { call, session, signOut } from './store.js';
 import { html, $, $$, put, rm, date, today, toast, busy, pageUrl, whatsapp } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms } from './account.js';
 
@@ -149,7 +149,7 @@ app.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id !== 'f') return busy(e.submitter, async () => {
     const f = Object.fromEntries(new FormData(e.target));
-    if (e.target.id === 'forgot') { await sendReset(f.email); mode = 'sent'; } else me = await accountForms[e.target.id](f);
+    if (e.target.id === 'forgot') { await call('request_reset', { email: f.email }); mode = 'sent'; } else me = await accountForms[e.target.id](f);
     render(); $('#place').scrollIntoView();
   });
   busy($('#send'), async () => {

@@ -58,3 +58,4 @@ table { width: 100%; border-collapse: collapse; background: #fff; } th { text-al
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 footer { text-align: center; }
 .howpay { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; background: var(--cream); padding: 1rem; border-radius: 4px; margin-block: 1rem; break-inside: avoid; } .howpay dl { margin: .4rem 0 0; } .howpay dt { font-size: .85rem; opacity: .75; } .howpay dd { margin: 0 0 .5rem; font-weight: 600; overflow-wrap: anywhere; } .howpay a { text-align: center; max-width: 230px; } .howpay img, .qr { display: block; width: 230px; max-width: 100%; background: #fff; } @media print { .howpay button, .howpay small { display: none; } }
+.asks { color: var(--berry) !important; font-weight: 600; } #resetmsg { overflow-wrap: anywhere; }

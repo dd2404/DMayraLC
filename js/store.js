@@ -29,13 +29,24 @@ export async function signUp(email, password) {
   if (error) { console.error(error); throw new Error(SIGNUP[error.code] ?? 'Akaun tidak dapat didaftarkan. Sila cuba lagi atau hubungi kami.'); }
   if (!data.session) throw new Error('Semak emel anda dan tekan pautan pengesahan, kemudian log masuk.');
 }
-/** Emails a link that opens the account page. from: 'admin' brings the owner back to the admin page afterwards. */
-export async function sendReset(email, from) {
-  const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo: new URL(from ? `akaun.html?ke=${from}` : 'akaun.html', location.href).href });
+/** The owner's own password: emails a link that comes back to the admin page. */
+export async function sendAdminReset(email) {
+  const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo: new URL('akaun.html?ke=admin', location.href).href });
   if (!error) return;
   console.error(error);
   if (/rate_limit/.test(error.code)) throw new Error('Emel baru sahaja diminta. Tunggu sebentar, kemudian cuba lagi.');
-  throw new Error(['email_address_invalid', 'validation_failed'].includes(error.code) ? 'Sila semak alamat emel anda.' : 'Emel tidak dapat dihantar sekarang. Sila hubungi kami di WhatsApp.');
+  throw new Error(['email_address_invalid', 'validation_failed'].includes(error.code) ? 'Sila semak alamat emel anda.' : 'Emel tidak dapat dihantar sekarang. Cuba lagi sebentar lagi.');
+}
+/** The link the owner sends to a customer. The code sits after #, so message previews cannot use it up. */
+export const resetCode = link.get('reset');
+export async function resetLink(email) {
+  const { data, error } = await client.functions.invoke('reset-link', { body: { email } });
+  if (error) { console.error(error); throw new Error((await error.context?.json?.().catch(() => null))?.message ?? 'Pautan tidak dapat dibuat. Semak internet anda dan cuba lagi.'); }
+  return new URL(`akaun.html#reset=${data.code}`, location.href).href;
+}
+export async function useResetCode() {
+  const { error } = await client.auth.verifyOtp({ token_hash: resetCode, type: 'recovery' });
+  if (error) { console.error(error); throw new Error(error.status ? 'Pautan ini telah tamat atau sudah digunakan. Sila minta pautan baharu.' : 'Semak internet anda dan cuba lagi.'); }
 }
 export async function setPassword(password) {
   const { error } = await client.auth.updateUser({ password });

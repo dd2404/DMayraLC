@@ -1,9 +1,9 @@
-import { call, session, signOut, sendReset, setPassword, recovering, linkFailed } from './store.js';
+import { call, session, signOut, setPassword, resetCode, useResetCode, recovering, linkFailed } from './store.js';
 import { html, $, put, rm, date, orderNo, STATUS, toast, busy, pageUrl } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms, newPasswordForm } from './account.js';
 
 const app = $('#app');
-let me = null, shop, mode = linkFailed ? 'forgot' : 'login', editing = null; // editing: an address id, 'new', or null
+let me = null, shop, verified = false, mode = linkFailed ? 'forgot' : 'login', editing = null; // editing: an address id, 'new', or null
 
 function render() {
   if (!me) return put(app, html`<section class="panel">${authPanel(mode, shop.phone)}</section>`);
@@ -33,10 +33,12 @@ app.addEventListener('submit', e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target)), id = e.target.id;
   busy(e.submitter, async () => {
-    if (id === 'forgot') { await sendReset(f.email); mode = 'sent'; return render(); }
+    if (id === 'forgot') { await call('request_reset', { email: f.email }); mode = 'sent'; return render(); }
     if (id === 'newpassword') {
       if (f.password !== f.again) throw new Error('Dua kata laluan itu tidak sama. Taip semula.');
+      if (resetCode && !verified) { await useResetCode(); verified = true; } // the code works once, so not again if the password is refused
       await setPassword(f.password);
+      history.replaceState(null, '', location.pathname + location.search);
       if (new URLSearchParams(location.search).get('ke') === 'admin') { location.href = 'admin.html'; return undefined; }
       me = await call('my_account'); render(); return toast('Kata laluan telah ditukar');
     }
@@ -46,6 +48,6 @@ app.addEventListener('submit', e => {
   });
 });
 try { shop = (await call('catalog')).settings; const active = await session();
-  if (recovering && active) put(app, html`<section class="panel">${newPasswordForm()}</section>`);
+  if (resetCode || (recovering && active)) put(app, html`<section class="panel">${newPasswordForm()}</section>`);
   else { if (active) me = await call('my_account'); render(); if (linkFailed && !me) toast('Pautan itu telah tamat atau sudah digunakan. Minta pautan baharu.', true); } }
 catch (e) { put(app, html`<section class="panel"><h1>Akaun tidak dapat dibuka</h1><p>${e.message}</p></section>`); }

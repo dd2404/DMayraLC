@@ -1,4 +1,4 @@
-import { call, session, signIn, sendReset, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
+import { call, session, signIn, sendAdminReset, resetLink, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
 import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp } from './common.js';
 
 const app = $('#app'), dlg = $('#dlg');
@@ -30,7 +30,7 @@ async function start() {
 function render() {
   const t = tab(), fresh = db.orders.filter(o => o.status === 'new').length;
   put(app, html`<header class="bar"><div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="wrap"><b><img src="images/icon.svg" alt="">${db.settings.business}</b>
-    <nav>${Object.entries(TABS).map(([k, v]) => html`<a href="#${k}" ${k === t ? html`aria-current="page"` : ''}>${v}${k === 'orders' && fresh > 0 && html` <i class="n">${fresh}</i>`}</a>`)}</nav>
+    <nav>${Object.entries(TABS).map(([k, v]) => html`<a href="#${k}" ${k === t ? html`aria-current="page"` : ''}>${v}${{ orders: fresh, customers: db.customers.filter(c => c.reset_at).length }[k] > 0 && html` <i class="n">${k === 'orders' ? fresh : db.customers.filter(c => c.reset_at).length}</i>`}</a>`)}</nav>
     <span class="row"><a href="index.html" target="_blank">Lihat kedai</a><button class="link" data-a="signout">Log keluar</button></span></div></header>
     <main class="wrap">${{ orders, customers, baking, cakes, recipes, costs, settings }[t]()}</main>`);
   if (t === 'orders') list();
@@ -86,9 +86,10 @@ function openOrder(id) {
 
 // ---------- customers ----------
 const customers = () => html`<h1>Pelanggan</h1><p class="muted">Setiap pelanggan yang mendaftar, bersama alamat simpanan mereka. Tekan bilangan tempahan untuk melihat tempahannya.</p>
-  ${db.customers.length ? html`<div class="cakelist">${db.customers.map(c => { const own = live().filter(o => c.order_ids.includes(o.id));
-    return html`<div class="cust"><span class="grow"><b>${c.name}</b><small>${c.phone} · ${c.email}</small></span><span class="right"><button class="link" data-a="ordersof" data-email="${c.email}">${own.length} tempahan</button><small>${rm(own.reduce((s, o) => s + o.total, 0))}</small></span>
+  ${db.customers.length ? html`<div class="cakelist">${[...db.customers].sort((a, b) => !!b.reset_at - !!a.reset_at).map(c => { const own = live().filter(o => c.order_ids.includes(o.id));
+    return html`<div class="cust"><span class="grow"><b>${c.name}</b><small>${c.phone} · ${c.email}</small>${c.reset_at && html`<small class="asks">Minta kata laluan baharu</small>`}</span><span class="right"><button class="link" data-a="ordersof" data-email="${c.email}">${own.length} tempahan</button><small>${rm(own.reduce((s, o) => s + o.total, 0))}</small></span>
       <a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(c.phone, `Salam ${c.name}, `)}">WhatsApp</a>
+      <button class="btn ${c.reset_at ? '' : 'ghost'}" data-a="resetlink" data-email="${c.email}">Reset kata laluan</button>
       ${c.recipients.length > 0 && html`<details><summary>${c.recipients.length} alamat simpanan</summary>${c.recipients.map(r => html`<p class="pre"><b>${r.label}</b>\n${r.name}, ${r.phone}\n${r.address}</p>`)}</details>`}</div>`; })}</div>` : html`<p class="empty">Belum ada pelanggan yang mendaftar.</p>`}`;
 
 // ---------- baking list ----------
@@ -282,8 +283,17 @@ const actions = {
   forgot: async () => {
     const email = $('#login [name=email]');
     if (!email.reportValidity()) return;
-    await sendReset(email.value, 'admin'); toast('Jika emel itu berdaftar, pautan akan sampai sebentar lagi. Semak Spam juga.');
+    await sendAdminReset(email.value); toast('Jika emel itu berdaftar, pautan akan sampai sebentar lagi. Semak Spam juga.');
   },
+  resetlink: async b => {
+    const c = db.customers.find(x => x.email === b.dataset.email), url = await resetLink(c.email);
+    const subject = `Kata laluan baharu: ${db.settings.business}`, msg = `Salam ${c.name}, ini pautan untuk tetapkan kata laluan baharu akaun ${db.settings.business} anda:\n${url}\n\nPautan ini sah selama 1 jam dan boleh digunakan sekali sahaja.`;
+    c.reset_at = null; render();
+    show(html`${head('Hantar pautan reset')}<p>Mesej sudah siap. Hantar kepada <b>${c.name}</b> sahaja:</p>
+      <p class="row"><a class="btn" target="_blank" rel="noreferrer" href="${whatsapp(c.phone, msg)}">WhatsApp ${c.phone}</a><a class="btn ghost" href="mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}">Emel ${c.email}</a></p>
+      <p class="pre notice" id="resetmsg">${msg}</p><button class="link" data-a="copyreset">Salin mesej</button>`);
+  },
+  copyreset: async () => { try { await navigator.clipboard.writeText($('#resetmsg').textContent); } catch { throw new Error('Tidak dapat disalin. Tekan lama pada mesej itu.'); } toast('Mesej disalin'); },
   close: () => dlg.close(), signout: async () => { await signOut(); location.reload(); },
   reload: () => start(),
   ordersof: b => { const c = db.customers.find(x => x.email === b.dataset.email); search = c.name; only = c.order_ids; filter = 'all'; location.hash = 'orders'; },
