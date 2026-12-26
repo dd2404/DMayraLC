@@ -19,6 +19,13 @@ export const deliveryStages = o => (o.address ? { pending: 'Belum dihantar', sen
 /** Who and where the cake goes, one per line. */
 export const deliverTo = o => [o.to_name, o.to_phone, o.address].filter(Boolean).join('\n');
 
+const PAY = [['bank_name', 'Bank'], ['bank_no', 'No. akaun'], ['bank_holder', 'Nama pemegang akaun']];
+/** How to pay: bank account and QR, or nothing when the owner has not filled them in. */
+export const payInfo = s => (PAY.some(([k]) => s[k]) || s.qr || s.bank) && html`<div class="howpay"><div><b>Cara bayaran</b>
+  <dl>${PAY.filter(([k]) => s[k]).map(([k, label]) => html`<dt>${label}</dt><dd>${s[k]}${k === 'bank_no' && html` <button type="button" class="link" data-copy="${s[k].replace(/[^\dA-Za-z]/g, '')}">Salin</button>`}</dd>`)}</dl>${s.bank && html`<p class="pre">${s.bank}</p>`}</div>
+  ${s.qr && html`<a href="${s.qr}" target="_blank" rel="noopener"><img src="${s.qr}" alt="Kod QR untuk bayaran"><small>Tekan QR untuk besarkan atau simpan</small></a>`}</div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) busy(b, async () => { try { await navigator.clipboard.writeText(b.dataset.copy); } catch { throw new Error('Tidak dapat disalin. Tekan lama pada nombor itu.'); } toast('No. akaun disalin'); }); });
+
 export function whatsapp(phone, text) {
   let n = String(phone).replace(/\D/g, '');
   if (n.startsWith('0')) n = `6${n}`;

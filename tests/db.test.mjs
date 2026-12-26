@@ -40,6 +40,7 @@ test('database rules',async()=>{
  await bad(call(ADMIN,'admin_save_product',{category_id:2,name:'N',image:'javascript:x',variants:[{name:'W',price:1}]}),/gambar/i);
  let k=await call(ADMIN,'admin_save_product',{category_id:2,name:'N',variants:[{name:'W',price:1}]}); assert.equal(k.products.length,13);
  k=await call(ADMIN,'admin_delete_product',{id:2}); assert.equal((await call(ADMIN,'admin_load')).orders.find(z=>z.id===r.id).items[0].name,'Masam Manis');
+ await bad(call(ADMIN,'admin_save_settings',{...k.settings,qr:'javascript:1'}),/QR/); await call(ADMIN,'admin_save_settings',{...k.settings,bank_name:'B',bank_no:'1',bank_holder:'H',qr:'https://x/q.jpg'}); assert.ok(!Object.keys((await call(null,'catalog')).settings).some(x=>/bank|qr/.test(x))); assert.equal((await call(null,'view_order',{token:r.token})).settings.bank_no,'1');
  await call(ADMIN,'admin_save_settings',{...k.settings,closes_on:'2020-01-01'}); await bad(call(BUYER,'place_order',ord()),/ditutup/);
  await call(ADMIN,'admin_save_settings',k.settings); await age(); const cq={lines:[{product_id:3,variant:'Loaf',qty:1}],expected_total:4000}; for(let i=0;i<5;i++)await call(BUYER,'place_order',ord(cq)); await bad(call(BUYER,'place_order',ord(cq)),/Terlalu/); await age();
  // prices and stock
@@ -58,6 +59,8 @@ test('database rules',async()=>{
  n=await call(ADMIN,'admin_save_defaults',{labour:0,utility:1200,markup:12.5}); assert.deepEqual(n.defaults,{labour:0,utility:1200,markup:12.5}); for(const d of [{},{labour:0,utility:-1,markup:1},{labour:0,utility:1}]) await bad(call(ADMIN,'admin_save_defaults',d),/semak/);
  await bad(call(ADMIN,'admin_save_ingredient',{name:'X',price:1,size:0,unit:'g'}),/kandungan/);
  n=await call(ADMIN,'admin_save_recipe',{product_id:3,name:'Sisik Ikan',ingredients:'Butter',steps:'Kukus'}); assert.equal(n.recipes[0].steps,'Kukus');
+ n=await call(ADMIN,'admin_save_recipe',{id:n.recipes[0].id,product_id:3,name:'Sisik Ikan',steps:'Kukus',file:'ab-1.pdf'}); n=await call(ADMIN,'admin_save_recipe',{id:n.recipes[0].id,product_id:3,name:'Sisik Ikan',steps:'Kukus'}); assert.equal(n.recipes[0].file,'ab-1.pdf'); await bad(call(ADMIN,'admin_save_recipe',{name:'x',file:'../x.pdf'}),/PDF/);
+ await bad(call(OTHER,'admin_add_recipes',{recipes:[]}),/bukan admin/); await bad(call(ADMIN,'admin_add_recipes',{recipes:[{name:'A'},{name:''}]}),/Nama/); n=await call(ADMIN,'admin_add_recipes',{recipes:[{name:'A',file:'c.pdf'},{name:'B',file:'c.pdf'}]}); assert.deepEqual(n.recipes.map(x=>x.name),['A','B','Sisik Ikan']); for(const x of n.recipes.slice(0,2)) await call(ADMIN,'admin_delete_recipe',{id:x.id});
  n=await call(ADMIN,'admin_save_costing',{product_id:3,name:'Sisik Ikan Whole',items:[{ingredient_id:b,qty:500.5}],labour:3000,utility:500,price:17000,markup:37.5}); assert.equal(n.costings[0].markup,37.5); await bad(call(ADMIN,'admin_save_costing',{name:'Y',markup:-1}),/Peratus/); assert.equal(n.costings[0].items[0].qty,500.5);
  for(const items of [[{ingredient_id:999,qty:1}],[{ingredient_id:b,qty:0}],[{ingredient_id:b}]]) await bad(call(ADMIN,'admin_save_costing',{name:'Y',items}),/bahan/i);
  await bad(call(ADMIN,'admin_save_costing',{name:'Y',labour:-1}),/kurang/);

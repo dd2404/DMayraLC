@@ -1,4 +1,4 @@
-import { call, session, signOut } from './store.js';
+import { call, session, signOut, sendReset } from './store.js';
 import { html, $, $$, put, rm, date, today, toast, busy, pageUrl, whatsapp } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms } from './account.js';
 
@@ -39,10 +39,10 @@ const total = () => lines().reduce((s, l) => s + l.v.price * l.qty, 0);
 const stepper = (attrs, qty, label, more) => html`<span class="step"><button type="button" data-d="-1" ${attrs} aria-label="Kurangkan ${label}" ${qty ? '' : 'disabled'}>−</button><output>${qty}</output><button type="button" data-d="1" ${attrs} aria-label="Tambah ${label}" ${more > 0 ? '' : 'disabled'}>+</button></span>`;
 const raw = s => html([s]);
 
-const card = p => html`<article class="cake ${p.available ? '' : 'off'} ${p.pick_count ? 'combo' : ''}">
+const card = p => html`<article class="cake ${p.pick_count ? 'combo' : ''}">
   ${p.image ? html`<img src="${p.image}" alt="${p.name}" loading="lazy">` : html`<div class="noimg"></div>`}
   <div class="info"><h3>${p.name}</h3><p>${p.flavour}</p>
-  ${!p.available ? html`<p class="soldout">Habis ditempah</p>` : p.pick_count ? comboForm(p) : p.variants.map(v => html`<div class="size">
+  ${p.pick_count ? comboForm(p) : p.variants.map(v => html`<div class="size">
     <span>${v.name}${stockNote(v)}</span><b>${rm(v.price)}</b>${stepper(raw(`data-q="${p.id}" data-v="${p.variants.indexOf(v)}"`), draft.qty[key(p, v)] ?? 0, `${p.name} ${v.name}`, left(p, v))}</div>`)}
   </div></article>`;
 
@@ -66,7 +66,7 @@ function summary() {
   if ($('#send')) $('#send').textContent = `Hantar tempahan · ${rm(total())}`;
 }
 function renderCakes() {
-  put($('#cakes'), cat.categories.map(c => { const ps = cat.products.filter(p => p.category_id === c.id);
+  put($('#cakes'), cat.categories.map(c => { const ps = cat.products.filter(p => p.category_id === c.id && p.available);
     return ps.length > 0 && html`<section><h2>${c.name}</h2><p class="lead">${c.note}</p><div class="grid">${ps.map(card)}</div></section>`; }));
 }
 function needAddress() {
@@ -120,7 +120,8 @@ app.addEventListener('click', e => {
   if (!b) return;
   const d = Number(b.dataset.d);
   if (b.dataset.mode) { mode = b.dataset.mode; renderForm(); }
-  if (b.id === 'out') busy(b, async () => { await signOut(); me = null; draft.form = {}; remember(); render(); $('#place').scrollIntoView(); });
+  if (b.id === 'out') busy(b, async () => { await signOut(); me = null; draft.form = {}; remember(); render(); $('#place').scrollIntoView();
+  });
   if (b.dataset.q) {
     const p = product(Number(b.dataset.q)), k = key(p, p.variants[b.dataset.v]);
     draft.qty[k] = Math.min(99, Math.max(0, (draft.qty[k] ?? 0) + d));
@@ -146,7 +147,11 @@ app.addEventListener('change', e => {
 app.addEventListener('input', e => { if (e.target.form?.id === 'f') { draft.form = { ...draft.form, ...Object.fromEntries(new FormData(e.target.form)) }; remember(); } });
 app.addEventListener('submit', e => {
   e.preventDefault();
-  if (e.target.id !== 'f') return busy(e.submitter, async () => { me = await accountForms[e.target.id](Object.fromEntries(new FormData(e.target))); render(); $('#place').scrollIntoView(); });
+  if (e.target.id !== 'f') return busy(e.submitter, async () => {
+    const f = Object.fromEntries(new FormData(e.target));
+    if (e.target.id === 'forgot') { await sendReset(f.email); mode = 'sent'; } else me = await accountForms[e.target.id](f);
+    render(); $('#place').scrollIntoView();
+  });
   busy($('#send'), async () => {
     const { to, ...f } = Object.fromEntries(new FormData(e.target)), ls = lines(), r = me.recipients.find(x => x.id === +to);
     if (r) Object.assign(f, { to_name: r.name, to_phone: r.phone, address: r.address });

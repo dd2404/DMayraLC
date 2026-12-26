@@ -28,6 +28,9 @@ Customers must log in to order. They can save several names, phones and addresse
    insert into public.admins select id from auth.users where email = 'YOUR-EMAIL';
    ```
 5. In **Authentication > Sign In / Providers > Email**, turn off **Confirm email**, then save. Supabase's free email service only sends to your own team, so with this on customers cannot register.
+   For **Lupa kata laluan** (password reset) to reach customers, also:
+   - **Authentication > URL Configuration**: set **Site URL** to your `akaun.html` address, and add your site address followed by `/**` to **Redirect URLs**.
+   - **Authentication > Emails > SMTP Settings**: turn on custom SMTP. With Gmail: host `smtp.gmail.com`, port `465`, your Gmail address as the username, and a Google app password (not your normal password).
 6. In **Project Settings**, find the **Project URL** and the **publishable key** (or "anon" key).
 7. On GitHub, open `js/config.js`, press the pencil, and paste both between the quotes. Commit.
    Never paste the **secret** or **service_role** key. The publishable key is safe to show.
@@ -41,6 +44,9 @@ Supabase menu names change sometimes; if one looks different, search for the nea
 - Customers' names, phones and addresses, and your recipes and costs, are in Supabase, not on GitHub. Only an admin login can read recipes and costs.
 - Forgotten customer passwords: there is no automatic reset email until you add your own email service in Supabase (**Authentication > Emails > SMTP Settings**).
 - An order link opens that customer's order, invoice and receipts, so it should only go to that customer.
+- **Resipi > Tambah dari PDF** reads the cake name, ingredients and steps out of a PDF. It handles many recipes in one file, but not scans or photos. The PDFs are stored privately in Supabase.
+- A cake marked **Tiada** is hidden from customers.
+- **Tetapan > Bayaran** holds the bank account, account holder and QR picture. Customers see them on their order page and invoice until the order is fully paid.
 - Changing a price does not change past orders.
 - Stock: an order takes from it, and cancelling the order puts it back. A size with an empty stock box is made to order and never runs out.
 - Free Supabase projects can pause after about a week without use. If that happens, press **Restore** in Supabase. Check this before each festive season.

@@ -2,8 +2,14 @@
 import { call, signIn, signUp } from './store.js';
 import { html, whatsapp } from './common.js';
 
-/** Log in or register. mode: 'login' | 'register' */
-export const authPanel = (mode, phone) => (mode === 'register' ? html`<form id="register"><h2 id="borang">Daftar akaun</h2>
+/** Log in or register. mode: 'login' | 'register' | 'forgot' | 'sent' */
+export const authPanel = (mode, phone) => (mode === 'forgot' ? html`<form id="forgot"><h2 id="borang">Lupa kata laluan</h2>
+    <p class="muted">Masukkan emel akaun anda. Kami akan hantar pautan untuk menetapkan kata laluan baharu.</p>
+    <label>Emel <input name="email" type="email" required autocomplete="username"></label>
+    <button class="btn big">Hantar pautan</button><p class="swap"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button></p></form>`
+  : mode === 'sent' ? html`<h2 id="borang">Semak emel anda</h2><p>Jika emel itu berdaftar dengan kami, pautan untuk menetapkan kata laluan baharu akan sampai sebentar lagi. Semak folder Spam juga.</p>
+    <p class="row"><button type="button" class="link" data-mode="login">Kembali ke log masuk</button><a href="${whatsapp(phone, 'Salam, saya terlupa kata laluan akaun tempahan saya, dan emel tidak sampai.')}">Emel tidak sampai? WhatsApp kami</a></p>`
+  : mode === 'register' ? html`<form id="register"><h2 id="borang">Daftar akaun</h2>
     <p class="muted">Sekali sahaja. Selepas ini nama, telefon dan alamat anda sudah tersimpan.</p>
     ${profileFields()}
     <div class="two"><label>Emel <input name="email" type="email" required autocomplete="email"></label>
@@ -14,7 +20,10 @@ export const authPanel = (mode, phone) => (mode === 'register' ? html`<form id="
     <div class="two"><label>Emel <input name="email" type="email" required autocomplete="username"></label>
     <label>Kata laluan <input name="password" type="password" required autocomplete="current-password"></label></div>
     <button class="btn big">Log masuk</button><p class="swap">Pelanggan baharu? <button type="button" class="link" data-mode="register">Daftar akaun</button></p>
-    <p class="swap"><a href="${whatsapp(phone, 'Salam, saya terlupa kata laluan akaun tempahan saya.')}">Lupa kata laluan? WhatsApp kami</a></p></form>`);
+    <p class="swap"><button type="button" class="link" data-mode="forgot">Lupa kata laluan?</button></p></form>`);
+export const newPasswordForm = () => html`<form id="newpassword"><h1>Kata laluan baharu</h1>
+    <label>Kata laluan baharu <input name="password" type="password" required minlength="8" autocomplete="new-password"><small>Sekurang-kurangnya 8 aksara</small></label>
+    <label>Taip sekali lagi <input name="again" type="password" required minlength="8" autocomplete="new-password"></label><button class="btn big">Simpan kata laluan</button></form>`;
 const profileFields = (p = {}) => html`<div class="two"><label>Nama <input name="name" required maxlength="100" autocomplete="name" value="${p.name}"></label>
   <label>No. telefon (WhatsApp) <input name="phone" type="tel" required maxlength="30" autocomplete="tel" value="${p.phone}"></label></div>`;
 export const profileForm = p => html`<form id="profile"><h2 id="borang">${p ? 'Maklumat saya' : 'Lengkapkan maklumat anda'}</h2>${profileFields(p ?? {})}<button class="btn">Simpan</button></form>`;

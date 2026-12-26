@@ -1,6 +1,6 @@
 // Prints an invoice (?t=token) or a receipt (?t=token&r=payment id).
 import { call } from './store.js';
-import { html, $, put, rm, date, orderNo, deliverTo } from './common.js';
+import { html, $, put, rm, date, orderNo, deliverTo, payInfo } from './common.js';
 const q = new URLSearchParams(location.search);
 try {
   const { order: o, settings: s } = await call('view_order', { token: q.get('t') });
@@ -25,7 +25,7 @@ try {
           ${o.postage > 0 && html`<tr><td>Pos dan packaging</td><td></td><td></td><td>${rm(o.postage)}</td></tr>`}</tbody>
         <tfoot><tr class="grand"><td colspan="3">Jumlah</td><td>${rm(o.total)}</td></tr>
           ${o.paid > 0 && html`<tr><td colspan="3">Telah dibayar</td><td>${rm(o.paid)}</td></tr><tr><td colspan="3"><b>Baki perlu dibayar</b></td><td><b>${rm(o.total - o.paid)}</b></td></tr>`}</tfoot></table>
-        ${s.bank && o.total > o.paid && html`<p class="pay"><small>Cara bayaran</small>${s.bank}</p>`}`}
+        ${o.total > o.paid && payInfo(s)}`}
     <p class="thanks">${s.invoice_note}</p></article>`);
   $('#print').addEventListener('click', () => window.print());
 } catch (e) { put($('#app'), html`<section class="panel"><h1>Dokumen tidak dapat dibuka</h1><p>${e.message}</p></section>`); }

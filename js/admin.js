@@ -1,4 +1,4 @@
-import { call, session, signIn, signOut, uploadPhoto } from './store.js';
+import { call, session, signIn, sendReset, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
 import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp } from './common.js';
 
 const app = $('#app'), dlg = $('#dlg');
@@ -20,7 +20,7 @@ const productOptions = id => html`<option value="">Tiada</option>${db.products.m
 function login() {
   put(app, html`<main class="wrap narrow"><form id="login" class="panel"><h1>Log masuk admin</h1>
     <label>Emel <input name="email" type="email" required autocomplete="username"></label>
-    <label>Kata laluan <input name="password" type="password" required autocomplete="current-password"></label><button class="btn big">Log masuk</button></form></main>`);
+    <label>Kata laluan <input name="password" type="password" required autocomplete="current-password"></label><button class="btn big">Log masuk</button><p class="swap"><button type="button" class="link" data-a="forgot">Lupa kata laluan?</button></p></form></main>`);
 }
 async function start() {
   try { if (!(await session())) return login(); db = await call('admin_load'); known = db.orders.length; render(); }
@@ -116,11 +116,11 @@ function stockTotals() {
   return t.size > 0 && html`<div class="stats">${[...t].map(([n, q]) => html`<div><small>Stok ${n}</small><b>${q}</b></div>`)}</div>`;
 }
 const cakes = () => html`<div class="head"><h1>Kek, harga & stok</h1><span class="row"><button class="btn" data-a="cake">Tambah kek</button><button class="btn ghost" data-a="cat">Tambah kategori</button></span></div>
-  <p class="muted">Taip harga atau stok baharu bagi setiap kek, kemudian tekan Simpan. Kosongkan stok jika kek dibuat ikut tempahan. Stok ditolak sendiri bila pelanggan menempah, dan 0 bermaksud habis.</p>
+  <p class="muted">Taip harga atau stok baharu bagi setiap kek, kemudian tekan Simpan. Kosongkan stok jika kek dibuat ikut tempahan. Stok ditolak sendiri bila pelanggan menempah, dan 0 bermaksud habis. Kek yang ditanda Tiada tidak dipaparkan kepada pelanggan.</p>
   ${stockTotals()}
   ${db.categories.map(c => html`<section><div class="head"><h2>${c.name}</h2><button class="link" data-a="cat" data-id="${c.id}">Edit kategori</button></div>
     <div class="cakelist">${db.products.filter(p => p.category_id === c.id).map(p => html`<div>${p.image ? html`<img src="${p.image}" alt="">` : html`<span class="noimg"></span>`}<span><b>${p.name}</b></span>
-      <select class="pick avail-${p.available ? 'yes' : 'no'}" data-avail="${p.id}" aria-label="Ada atau tiada: ${p.name}"><option value="1">Ada</option><option value="" ${p.available ? '' : 'selected'}>Tiada</option></select>
+      <select class="pick avail-${p.available ? 'yes' : 'no'}" data-avail="${p.id}" aria-label="Ada atau tiada: ${p.name}"><option value="1">Ada</option><option value="" ${p.available ? '' : 'selected'}>Tiada (sembunyi)</option></select>
       <button class="btn ghost" data-a="cake" data-id="${p.id}">Edit</button><button class="link danger" data-a="delcake" data-id="${p.id}" aria-label="Padam ${p.name}">Padam</button>
       <div class="prices">${p.variants.map(v => html`<div><b>${v.name}</b>${priceInput(p, v, 'price', 'Harga (RM)', money(v.price))}${priceInput(p, v, 'stock', 'Stok', v.stock ?? '')}</div>`)}</div></div>`)}</div></section>`)}
   <p id="savebar" ${edits.size ? '' : 'hidden'}><button class="link" data-a="undoprices">Batal</button><button class="btn" data-a="saveprices">Simpan harga dan stok (<span>${edits.size}</span>)</button></p>`;
@@ -143,18 +143,40 @@ function editCat(id) {
 }
 
 // ---------- recipes ----------
-const recipes = () => html`<div class="head"><h1>Resipi</h1><button class="btn" data-a="editrecipe">Tambah resipi</button></div><p class="muted">Simpanan peribadi anda. Pelanggan tidak dapat melihatnya.</p>
+const recipes = () => html`<div class="head"><h1>Resipi</h1><span class="row"><button class="btn" data-a="pdf">Tambah dari PDF</button><button class="btn ghost" data-a="editrecipe">Taip resipi</button></span></div><p class="muted">Simpanan peribadi anda. Pelanggan tidak dapat melihatnya.</p>
   ${db.recipes.length ? html`<div class="cakelist">${db.recipes.map(r => { const p = db.products.find(x => x.id === r.product_id);
     return html`<div>${p?.image ? html`<img src="${p.image}" alt="">` : html`<span class="noimg"></span>`}<span><b>${r.name}</b>${p && p.name !== r.name && html`<small>${p.name}</small>`}</span><button class="btn ghost" data-a="recipe" data-id="${r.id}">Buka</button></div>`; })}</div>`
-    : html`<p class="empty">Belum ada resipi. Tekan “Tambah resipi” untuk menyimpan yang pertama.</p>`}`;
+    : html`<p class="empty">Belum ada resipi. Tambah dari PDF, atau taip sendiri.</p>`}`;
 function openRecipe(id) {
   const r = db.recipes.find(x => x.id === id), part = (t, v) => v && html`<h3>${t}</h3><p>${v}</p>`;
   show(html`${head(r.name)}${part('Bahan', r.ingredients)}${part('Cara buat', r.steps)}${part('Nota', r.note)}
-    <p class="row"><button class="btn" data-a="editrecipe" data-id="${id}">Edit</button><button class="link danger" data-a="delrecipe" data-id="${id}">Padam resipi</button></p>`);
+    <p class="row"><button class="btn" data-a="editrecipe" data-id="${id}">Edit</button>${r.file && html`<button class="btn ghost" data-a="openpdf" data-file="${r.file}">Buka PDF asal</button>`}<button class="link danger" data-a="delrecipe" data-id="${id}">Padam resipi</button></p>`);
 }
-function editRecipe(id) {
-  const r = db.recipes.find(x => x.id === id) ?? { name: '', ingredients: '', steps: '', note: '' };
-  show(html`${head(id ? 'Edit resipi' : 'Tambah resipi')}<form id="recipe" data-id="${id ?? ''}"><label>Nama resipi <input name="name" required maxlength="100" value="${r.name}"></label>
+let pdf = null; // the PDF being added: { file, path, found }
+function addPdf() {
+  pdf = null;
+  show(html`${head('Tambah resipi dari PDF')}<p>Pilih fail PDF. Sistem akan baca nama kek, bahan dan cara buat. Satu fail boleh mengandungi banyak resipi.</p>
+    <label>Fail PDF <input type="file" id="pdffile" accept="application/pdf,.pdf"><small>PDF itu juga disimpan, dan hanya anda boleh membukanya.</small></label><div id="found" aria-live="polite"></div>`);
+}
+async function readPdf(file) {
+  if (file.size > 20e6) throw new Error('PDF ini terlalu besar. Maksimum 20 MB.');
+  put($('#found'), html`<p class="muted">Membaca PDF…</p>`);
+  let found;
+  try { found = await (await import('./pdfrecipe.js')).readRecipes(file); } catch (e) { put($('#found'), ''); throw e; }
+  if (!$('#pdffile')) return; // closed meanwhile
+  pdf = { file, found };
+  if (found.length < 2) return editRecipe(undefined, found[0] ?? { name: file.name.replace(/\.pdf$/i, ''), ingredients: '', steps: '', note: '' }, found.length
+    ? 'Semak dahulu sebelum simpan. Pembahagian bahan dan cara buat mungkin perlu dibetulkan.' : 'PDF ini ialah gambar atau scan, jadi tulisannya tidak dapat dibaca. Anda masih boleh simpan PDF ini, dan taip bahan jika perlu.');
+  put($('#found'), html`<form id="many"><h3>${found.length} resipi dijumpai</h3><p class="muted">Buang tanda pada resipi yang tidak mahu disimpan. Tekan nama untuk melihat isinya.</p>
+    ${found.map((r, i) => html`<div class="found"><input type="checkbox" name="pick" value="${i}" checked aria-label="Simpan ${r.name}"><details><summary>${r.name}</summary><h3>Bahan</h3><p>${r.ingredients || '(tidak dijumpai)'}</p><h3>Cara buat</h3><p>${r.steps || '(tidak dijumpai)'}</p>${r.note && html`<h3>Nota</h3><p>${r.note}</p>`}</details></div>`)}
+    <button class="btn big">Simpan resipi yang ditanda</button></form>`);
+}
+/** Stores the chosen PDF once, even if saving the recipe has to be tried again. */
+const pdfPath = async () => (pdf ? (pdf.path ??= await uploadPdf(pdf.file)) : undefined);
+function editRecipe(id, start, message) {
+  if (!start) pdf = null;
+  const r = db.recipes.find(x => x.id === id) ?? start ?? { name: '', ingredients: '', steps: '', note: '' };
+  show(html`${head(id ? 'Edit resipi' : 'Tambah resipi')}${message && html`<p class="notice">${message}</p>`}<form id="recipe" data-id="${id ?? ''}"><label>Nama resipi <input name="name" required maxlength="100" value="${r.name}"></label>
     <label>Untuk kek (jika ada) <select name="product_id">${productOptions(r.product_id)}</select></label>
     <label>Bahan <textarea name="ingredients" rows="9" maxlength="10000" placeholder="Satu bahan setiap baris">${r.ingredients}</textarea></label><label>Cara buat <textarea name="steps" rows="9" maxlength="20000">${r.steps}</textarea></label>
     <label>Nota <textarea name="note" rows="3" maxlength="5000" placeholder="Contoh: suhu oven, masa, tip">${r.note}</textarea></label><button class="btn">Simpan resipi</button></form>`);
@@ -242,7 +264,12 @@ function settings() {
     <div class="lab">Kaedah penghantaran dan ambil sendiri</div><div id="methods">${s.methods.map(m => methodRow(m))}</div><button type="button" class="btn ghost" data-a="addmethod">Tambah kaedah</button></section>
     <section class="panel"><h2>Maklumat invois dan resit</h2>${f('business', 'Nama perniagaan', 'required')}${f('phone', 'No. WhatsApp', 'required')}${f('email', 'Emel (jika ada)')}
     <label>Alamat perniagaan (jika ada) <textarea name="address" rows="2">${s.address}</textarea></label>
-    <label>Cara bayaran: bank, no. akaun dan nama akaun <textarea name="bank" rows="3" placeholder="Nama bank&#10;No. akaun&#10;Nama akaun">${s.bank}</textarea><small>Dipaparkan pada invois dan halaman tempahan setiap pelanggan</small></label>${f('invoice_note', 'Ayat penutup')}</section>
+    ${f('invoice_note', 'Ayat penutup')}</section>
+    <section class="panel"><h2>Bayaran</h2><p class="muted">Dipaparkan pada invois dan halaman tempahan pelanggan, selagi belum dibayar penuh.</p>
+      <div class="two">${f('bank_name', 'Nama bank', 'maxlength="60" placeholder="Contoh: Maybank"')}${f('bank_no', 'Nombor akaun', 'maxlength="40" inputmode="numeric"')}</div>${f('bank_holder', 'Nama pemegang akaun', 'maxlength="100"')}
+      <label>Gambar QR <input type="file" name="qrfile" accept="image/*"><small>Potong gambar supaya QR sahaja kelihatan. Semak nama pada QR selepas simpan.</small></label>
+      ${s.qr && html`<img class="qr" src="${s.qr}" alt="QR sekarang"><label class="check"><input type="checkbox" name="noqr"> Buang QR ini</label>`}
+      <label>Nota bayaran (jika ada) <textarea name="bank" rows="2" maxlength="500" placeholder="Contoh: Hantar resit di WhatsApp selepas bayar">${s.bank}</textarea></label></section>
     <button class="btn big">Simpan tetapan</button></form>`;
 }
 
@@ -252,6 +279,11 @@ const append = (sel, row) => $(sel).insertAdjacentHTML('beforeend', row);
 const idOf = b => (b.dataset.id ? +b.dataset.id : undefined);
 const remove = (fn, question, done) => async b => { if (!confirm(question)) return; setData(await call(fn, { id: idOf(b) })); dlg.close(); toast(done); };
 const actions = {
+  forgot: async () => {
+    const email = $('#login [name=email]');
+    if (!email.reportValidity()) return;
+    await sendReset(email.value, 'admin'); toast('Jika emel itu berdaftar, pautan akan sampai sebentar lagi. Semak Spam juga.');
+  },
   close: () => dlg.close(), signout: async () => { await signOut(); location.reload(); },
   reload: () => start(),
   ordersof: b => { const c = db.customers.find(x => x.email === b.dataset.email); search = c.name; only = c.order_ids; filter = 'all'; location.hash = 'orders'; },
@@ -276,7 +308,13 @@ const actions = {
   costing: b => editCosting(idOf(b), b.dataset.copy && +b.dataset.copy),
   delcake: b => remove('admin_delete_product', `Padam ${db.products.find(p => p.id === idOf(b)).name} dari kedai? Tempahan lama, resipi dan kiraan kos tidak terjejas.`, 'Kek telah dipadam')(b),
   delcat: remove('admin_delete_category', 'Padam kategori ini?', 'Kategori telah dipadam'),
-  delrecipe: remove('admin_delete_recipe', 'Padam resipi ini? Resipi yang dipadam tidak boleh dikembalikan.', 'Resipi telah dipadam'),
+  pdf: () => addPdf(),
+  openpdf: async b => { const w = open('', '_blank'); try { const url = await pdfUrl(b.dataset.file); if (w) w.location = url; else location.href = url; } catch (e) { w?.close(); throw e; } }, // opened first, or phones block it
+  delrecipe: async b => {
+    const { file } = db.recipes.find(r => r.id === idOf(b));
+    await remove('admin_delete_recipe', 'Padam resipi ini? Resipi yang dipadam tidak boleh dikembalikan.', 'Resipi telah dipadam')(b);
+    if (file && !db.recipes.some(r => r.file === file)) await removePdf(file); // the last recipe from that PDF
+  },
   delingredient: remove('admin_delete_ingredient', 'Padam bahan ini?', 'Bahan telah dipadam'),
   delcosting: remove('admin_delete_costing', 'Padam kiraan ini?', 'Kiraan telah dipadam'),
 };
@@ -288,6 +326,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'pdffile' && t.files[0]) busy(t, () => readPdf(t.files[0]));
   if (t.id === 'filter') { filter = t.value; list(); }
   if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); if (t.dataset.set === 'status') { db = await call('admin_load'); render(); } /* cancelling changes stock */ toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
   if (t.dataset.avail) busy(t, async () => { const p = db.products.find(x => x.id === +t.dataset.avail); try { setData(await call('admin_save_product', { ...p, available: !!t.value })); toast(`${p.name}: ${t.value ? 'Ada' : 'Tiada'}`); } catch (err) { render(); throw err; } });
@@ -325,7 +364,13 @@ const forms = {
     setData(await call('admin_save_product', p)); dlg.close(); toast('Kek disimpan');
   },
   cat: async f => { setData(await call('admin_save_category', { id: formId(f), ...text(f, 'name', 'note') })); dlg.close(); toast('Kategori disimpan'); },
-  recipe: async f => { setData(await call('admin_save_recipe', { id: formId(f), product_id: +f.elements.product_id.value || null, ...text(f, 'name', 'ingredients', 'steps', 'note') })); dlg.close(); toast('Resipi disimpan'); },
+  many: async f => {
+    const picked = $$('[name=pick]:checked', f).map(x => pdf.found[x.value]);
+    if (!picked.length) throw new Error('Tandakan sekurang-kurangnya satu resipi.');
+    const file = await pdfPath();
+    setData(await call('admin_add_recipes', { recipes: picked.map(r => ({ ...r, name: r.name || 'Resipi tanpa nama', file })) })); dlg.close(); toast(`${picked.length} resipi disimpan`);
+  },
+  recipe: async f => { const file = await pdfPath(); setData(await call('admin_save_recipe', { file, id: formId(f), product_id: +f.elements.product_id.value || null, ...text(f, 'name', 'ingredients', 'steps', 'note') })); dlg.close(); toast('Resipi disimpan'); },
   ingredient: async f => {
     const e = f.elements, { size, unit } = pack(f), base_qty = quantity(e.base_qty.value);
     if (!(size > 0)) throw new Error('Untuk berapa banyak: masukkan nombor seperti 1.');
@@ -344,7 +389,8 @@ const forms = {
     setData(await call('admin_save_costing', { markup, id: formId(f), product_id: +e.product_id.value || null, ...text(f, 'name'), items: used, labour: amount(e.labour.value, 'Upah'), utility: amount(e.utility.value, 'Utiliti'), price: amount(e.price.value, 'Harga jualan') }));
     dlg.close(); toast('Kiraan disimpan');
   },
-  settings: async f => { const d = Object.fromEntries(new FormData(f)); delete d.mn; delete d.ma;
+  settings: async f => { const d = Object.fromEntries(new FormData(f)); delete d.mn; delete d.ma; delete d.qrfile; delete d.noqr;
+    const photo = f.elements.qrfile.files[0]; if (photo) d.qr = await uploadPhoto(photo, 1600); else if (f.elements.noqr?.checked) d.qr = '';
     setData(await call('admin_save_settings', { ...db.settings, ...d, open: f.elements.open.checked, methods: rows($('#methods'), 'mn', 'ma').map(([n, a]) => ({ name: n.value.trim(), address: a.checked })) })); toast('Tetapan disimpan'); },
 };
 document.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter, () => forms[e.target.id](e.target)); });
