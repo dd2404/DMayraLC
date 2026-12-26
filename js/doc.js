@@ -1,6 +1,6 @@
 // Prints an invoice (?t=token) or a receipt (?t=token&r=payment id).
 import { call } from './store.js';
-import { html, $, put, rm, date, orderNo, deliverTo, payInfo } from './common.js';
+import { html, $, put, rm, date, orderNo, deliverTo, payInfo, shipping } from './common.js';
 const q = new URLSearchParams(location.search);
 try {
   const { order: o, settings: s } = await call('view_order', { token: q.get('t') });
@@ -15,6 +15,7 @@ try {
       <div class="right"><h1>${pay ? 'RESIT' : 'INVOIS'}</h1><p><b>${no}</b>\n${date(pay ? pay.paid_on : o.invoice_date)}\nTempahan ${orderNo(o.id)}</p></div></header>
     ${pay?.voided && html`<p class="stamp">DIBATALKAN</p>`}${o.status === 'cancelled' && !pay && html`<p class="stamp">TEMPAHAN DIBATALKAN</p>`}
     <p class="to"><small>${pay ? 'Diterima daripada' : 'Kepada'}</small><b>${o.name}</b>${`\n${o.phone}${o.address && !o.to_name ? `\n${o.address}` : ''}`}</p>${!pay && o.to_name && html`<p class="to"><small>Dihantar kepada</small>${deliverTo(o)}</p>`}
+    ${!pay && html`<dl class="ship">${shipping(o).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`}
     ${pay ? html`<table><tbody><tr><td>Jumlah tempahan</td><td>${rm(pay.order_total)}</td></tr>${pay.order_total - pay.balance - pay.amount > 0 && html`<tr><td>Bayaran terdahulu</td><td>${rm(pay.order_total - pay.balance - pay.amount)}</td></tr>`}
         <tr><td>Cara bayaran</td><td>${pay.method}</td></tr></tbody>
         <tfoot><tr class="grand"><td>Bayaran diterima</td><td>${rm(pay.amount)}</td></tr><tr><td>Baki</td><td>${rm(pay.balance)}</td></tr></tfoot></table>

@@ -61,7 +61,8 @@ create table if not exists public.recipients (
 create index if not exists recipients_user on public.recipients(user_id);
 -- name and phone on an order are the buyer's; to_name and to_phone are the person receiving the cake.
 alter table public.orders add column if not exists user_id uuid references auth.users(id) on delete set null,
-  add column if not exists to_name text not null default '', add column if not exists to_phone text not null default '';
+  add column if not exists to_name text not null default '', add column if not exists to_phone text not null default '',
+  add column if not exists ship_date date; -- the day the cake is posted or picked up, printed on the invoice
 create index if not exists orders_user on public.orders(user_id, created_at);
 create table if not exists public.counters (kind text, year int, n int not null, primary key (kind, year));
 
@@ -300,7 +301,10 @@ begin
   end if;
   update public.orders set
     status = coalesce(p->>'status', status), delivery = coalesce(p->>'delivery', delivery),
-    tracking = public.need_text(coalesce(p->>'tracking', tracking), 'No. tracking', 60, false), postage = coalesce((p->>'postage')::int, postage), extras = v_extras, total = v_total,
+    tracking = public.need_text(coalesce(p->>'tracking', tracking), 'No. tracking', 60, false),
+    -- An order marked as sent without a date was sent today.
+    ship_date = coalesce(case when p ? 'ship_date' then nullif(p->>'ship_date', '')::date else ship_date end, case when p->>'delivery' in ('sent', 'received') then public.my_today() end),
+    postage = coalesce((p->>'postage')::int, postage), extras = v_extras, total = v_total,
     name = public.need_text(coalesce(p->>'name', name), 'Nama', 100), phone = public.need_text(coalesce(p->>'phone', phone), 'No. telefon', 30),
     address = public.need_text(coalesce(p->>'address', address), 'Alamat', 500, false), method = public.need_text(coalesce(p->>'method', method), 'Kaedah penerimaan', 100)
     where id = o.id returning * into o;

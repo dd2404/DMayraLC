@@ -19,6 +19,10 @@ export const deliveryStages = o => (o.address ? { pending: 'Belum dihantar', sen
 /** Who and where the cake goes, one per line. */
 export const deliverTo = o => [o.to_name, o.to_phone, o.address].filter(Boolean).join('\n');
 
+/** Courier, date and tracking number, as [label, value] pairs. The courier is the way of receiving that the customer chose. */
+export const shipping = o => (o.address ? [['Courier', o.method.replace(/^Pos:\s*/i, '').replace(/\s*\(.*\)$/, '')], ['Tarikh pos', date(o.ship_date)], ['No. tracking', o.tracking]]
+  : [['Penerimaan', o.method], ['Tarikh ambil', date(o.ship_date)]]).filter(([, v]) => v);
+
 const PAY = [['bank_name', 'Bank'], ['bank_no', 'No. akaun'], ['bank_holder', 'Nama pemegang akaun']];
 /** How to pay: bank account and QR, or nothing when the owner has not filled them in. */
 export const payInfo = s => (PAY.some(([k]) => s[k]) || s.qr || s.bank) && html`<div class="howpay"><div><b>Cara bayaran</b>

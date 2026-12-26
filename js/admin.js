@@ -1,6 +1,6 @@
 import { readLine, findIngredient, worthCounting, amountIn } from './ingredients.js';
 import { call, session, signIn, sendAdminReset, resetLink, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
-import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp } from './common.js';
+import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp, shipping } from './common.js';
 
 const app = $('#app'), dlg = $('#dlg');
 const LABEL = { new: 'Belum', confirmed: 'Proses', done: 'Selesai', cancelled: 'Batal' };
@@ -61,6 +61,18 @@ function list() {
 }
 const extraRow = (x = { label: '', amount: '' }) => html`<div class="pair"><input name="xl" aria-label="Perkara" placeholder="Contoh: Lapis Evergreen (Whole) atau Diskaun" value="${x.label}" maxlength="100"><input name="xa" aria-label="Jumlah RM" inputmode="decimal" placeholder="0.00" value="${x.amount === '' ? '' : money(x.amount)}"><button type="button" class="x" data-a="rmrow" aria-label="Buang">×</button></div>`;
 
+/** The invoice as a WhatsApp message: everything the customer needs, then the link to the invoice itself. */
+function invoiceText(o, url) {
+  const s = db.settings, due = o.total - o.paid, bank = [s.bank_name, s.bank_no, s.bank_holder].filter(Boolean);
+  const block = (...rows) => rows.filter(Boolean).join('\n');
+  return [`Salam ${o.name}, ini invois ${o.invoice_no} untuk tempahan ${orderNo(o.id)}.`,
+    block(...o.items.map(i => `${i.qty} × ${i.name} (${i.variant}): ${rm(i.price * i.qty)}${i.picks.length ? `\n   ${i.picks.join(', ')}` : ''}`), ...o.extras.map(x => `${x.label}: ${rm(x.amount)}`),
+      o.postage > 0 && `Pos dan packaging: ${rm(o.postage)}`, `*Jumlah: ${rm(o.total)}*`, o.paid > 0 && `Telah dibayar: ${rm(o.paid)}`, o.paid > 0 && `*Baki: ${rm(due)}*`),
+    due > 0 && bank.length && block('*Bayar ke:*', ...bank), block(...shipping(o).map(([k, v]) => `${k}: ${v}`)),
+    `${due > 0 && s.qr ? 'Invois penuh dan QR bayaran' : 'Invois penuh'}:\n${url}`].filter(Boolean).join('\n\n');
+}
+/** Hides the send button after an edit, because its message still holds the old details. */
+const unsaved = () => { if ($('#sendinvoice')) { $('#sendinvoice').hidden = true; $('#unsaved').hidden = false; } };
 function openOrder(id) {
   const o = db.orders.find(x => x.id === id), due = o.total - o.paid, link = pageUrl('pesanan.html', { t: o.token }), top = dlg.open ? dlg.scrollTop : 0;
   const docUrl = r => pageUrl('dokumen.html', r ? { t: o.token, r } : { t: o.token });
@@ -68,19 +80,20 @@ function openOrder(id) {
   show(html`${head(`${orderNo(o.id)} ${o.name}`)}
     <div class="two"><label>Status tempahan ${picker(o, 'status', LABEL, 'Status')}</label><label>${o.address ? 'Penghantaran' : 'Ambil sendiri'} ${picker(o, 'delivery', deliveryStages(o), 'Penghantaran')}</label></div>
     <p>Pembeli: ${o.name}, ${o.phone}\n${o.method}</p>${o.address && html`<p class="notice"><b>Hantar kepada:</b>\n${deliverTo(o)}</p>`}
-    ${o.address && html`<form id="track" data-id="${o.id}" class="pair"><input name="tracking" aria-label="No. tracking" placeholder="No. tracking (jika ada)" maxlength="60" value="${o.tracking}"><button class="btn ghost">Simpan</button></form>`}
     ${o.custom && html`<p class="notice"><b>Kek lain diminta:</b> ${o.custom}\nMasukkan harganya di bawah “Caj lain”.</p>`}${o.note && html`<p class="notice"><b>Catatan:</b> ${o.note}</p>`}
     <ul class="lines plain">${o.items.map(i => html`<li><div><b>${i.qty} × ${i.name}</b> <span class="muted">${i.variant}</span>${i.picks.length > 0 && html`<small>${i.picks.join(', ')}</small>`}</div><span>${rm(i.price * i.qty)}</span></li>`)}</ul>
-    <form id="charges" data-id="${o.id}"><label>Pos dan packaging (RM) <input name="postage" inputmode="decimal" value="${money(o.postage)}"></label>
+    <h3>Invois ${o.invoice_no && html`<i class="tag good">${o.invoice_no}</i>`}</h3><form id="charges" data-id="${o.id}"><p class="courier">${o.address ? 'Courier pilihan pelanggan' : 'Penerimaan'}: <b>${shipping(o)[0][1]}</b></p>
+      <div class="two"><label>${o.address ? 'Tarikh pos' : 'Tarikh ambil'} <input name="ship_date" type="date" value="${o.ship_date ?? ''}"></label>${o.address && html`<label>No. tracking (jika ada) <input name="tracking" maxlength="60" value="${o.tracking}"></label>`}</div>
+      <label>Pos dan packaging (RM) <input name="postage" inputmode="decimal" value="${money(o.postage)}"></label>
       <div class="lab">Caj lain atau diskaun <small>Guna tanda tolak untuk diskaun, contohnya -10</small></div><div id="extras">${o.extras.map(x => extraRow(x))}</div>
-      <p class="row"><button type="button" class="btn ghost" data-a="addrow">Tambah baris</button><button class="btn">Simpan caj</button></p></form>
+      <p class="row"><button type="button" class="btn ghost" data-a="addrow">Tambah baris</button>${o.invoice_no || o.status === 'cancelled' ? html`<button class="btn">Simpan</button>` : html`<button class="btn ghost">Simpan</button><button class="btn" name="issue">Simpan dan buat invois</button>`}</p></form>
     <p class="total"><span>Jumlah</span><strong>${rm(o.total)}</strong></p><p class="total sub"><span>Telah dibayar</span><span>${rm(o.paid)}</span></p><p class="total sub"><span>Baki</span><b>${rm(due)}</b></p>
+    ${o.invoice_no && html`${due > 0 && !db.settings.bank_no && !db.settings.qr && html`<p class="notice">No. akaun dan QR belum diisi, jadi invois ini belum tunjuk cara bayaran. Isi di <a href="#settings" data-a="close">Tetapan</a>.</p>`}
+      <p class="row" id="sendinvoice"><a class="btn" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, invoiceText(o, docUrl()))}">Hantar invois ke WhatsApp</a><a class="btn ghost" target="_blank" href="${docUrl()}">Lihat invois</a></p><p class="muted" id="unsaved" hidden>Tekan Simpan dahulu supaya invois ikut perubahan ini.</p>`}
     <h3>Bayaran dan resit ${paidTag(o)}</h3>${o.payments.map(p => html`<div class="pay-row ${p.voided ? 'void' : ''}"><span><b>${rm(p.amount)}</b> ${p.method}<small>${date(p.paid_on)} · ${p.receipt_no}${p.voided && ' · dibatalkan'}</small></span>
       ${!p.voided && html`<span class="row"><a class="btn ghost" target="_blank" href="${docUrl(p.id)}">Resit</a><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, terima kasih. Bayaran ${rm(p.amount)} telah diterima. Resit ${p.receipt_no}:\n${docUrl(p.id)}`)}">WhatsApp</a><button class="link" data-a="void" data-id="${p.id}">Batal resit</button></span>`}</div>`)}
     ${due > 0 && o.status !== 'cancelled' && html`<form id="pay" data-id="${o.id}"><div class="three"><label>Jumlah (RM) <input name="amount" inputmode="decimal" required value="${money(due)}"></label>
       <label>Cara bayaran <select name="method"><option>Pindahan bank</option><option>DuitNow QR</option><option>Tunai</option></select></label><label>Tarikh <input name="paid_on" type="date" required value="${today()}"></label></div><button class="btn">Sahkan bayaran dan buat resit</button></form>`}
-    <h3>Invois</h3><p class="row">${o.invoice_no ? html`<a class="btn" target="_blank" href="${docUrl()}">Buka ${o.invoice_no}</a><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, ini invois ${o.invoice_no} untuk tempahan ${orderNo(o.id)}. Jumlah: ${rm(o.total)}${o.paid ? `, baki: ${rm(due)}` : ''}.\n${docUrl()}`)}">Hantar melalui WhatsApp</a>`
-      : html`<button class="btn" data-a="invoice" data-id="${o.id}">Buat invois</button>`}</p>
     <h3>Maklumkan pelanggan</h3><p class="row"><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, status tempahan ${orderNo(o.id)}: ${STATUS[o.status]}.${sent}\n${link}`)}">Hantar status melalui WhatsApp</a></p>`);
   dlg.scrollTo(0, top);
 }
@@ -362,9 +375,8 @@ const actions = {
   reload: () => start(),
   ordersof: b => { const c = db.customers.find(x => x.email === b.dataset.email); search = c.name; only = c.order_ids; filter = 'all'; location.hash = 'orders'; },
   rmmatch: b => { b.closest('.match').remove(); markRepeats(); },
-  rmrow: b => { b.closest('.pair').remove(); if ($('#costing')) recount(); },
+  rmrow: b => { const f = b.form; b.closest('.pair').remove(); if ($('#costing')) recount(); if (f?.id === 'charges') unsaved(); },
   addrow: () => append('#extras', extraRow()), addsize: () => append('#sizes', sizeRow()), addmethod: () => append('#methods', methodRow()), additem: b => { const base = !!b.dataset.base; append(base ? '#items-base' : '#items-own', itemRow(base)); recount(); },
-  invoice: async b => { const o = await call('admin_issue_invoice', { id: idOf(b) }); setOrder(o); openOrder(o.id); toast(`Invois ${o.invoice_no} telah dibuat`); },
   void: async b => { if (!confirm('Batalkan resit ini? Jumlahnya akan dikira belum dibayar semula. Nombor resit kekal dalam rekod.')) return; const o = await call('admin_void_payment', { payment_id: idOf(b) }); setOrder(o); openOrder(o.id); },
   undoprices: () => { edits.clear(); render(); },
   saveprices: async () => {
@@ -421,6 +433,7 @@ document.addEventListener('input', e => {
     if (t.value === (field === 'price' ? money(v.price) : String(v.stock ?? ''))) edits.delete(t.dataset.edit); else edits.set(t.dataset.edit, { value: t.value, was: edits.get(t.dataset.edit)?.was ?? v.stock ?? null });
     t.classList.toggle('changed', edits.has(t.dataset.edit)); $('#savebar').hidden = !edits.size; $('#savebar span').textContent = edits.size;
   }
+  if (t.form?.id === 'charges') unsaved();
   if (t.id === 'search') { search = t.value; only = null; list(); }
   if (t.form?.id === 'match') markRepeats();
   if (t.form?.id === 'ingredient') unitCost();
@@ -430,9 +443,14 @@ const text = (f, ...names) => Object.fromEntries(names.map(n => [n, f.elements[n
 const formId = f => (f.dataset.id ? +f.dataset.id : null);
 const forms = {
   login: async f => { await signIn(f.elements.email.value, f.elements.password.value); await start(); },
-  charges: async f => { const o = await call('admin_update_order', { id: +f.dataset.id, postage: amount(f.elements.postage.value, 'Pos'),
-    extras: rows(f, 'xl', 'xa').map(([l, a]) => ({ label: l.value, amount: amount(a.value, l.value || 'Caj') })) }); setOrder(o); openOrder(o.id); toast('Caj disimpan'); },
-  track: async f => { const o = await call('admin_update_order', { id: +f.dataset.id, ...text(f, 'tracking') }); setOrder(o); openOrder(o.id); toast('No. tracking disimpan'); },
+  charges: async (f, by) => {
+    if (by?.name === 'issue' && f.elements.tracking && !toSen(f.elements.postage.value) && !confirm('Kos pos dan packaging masih RM0. Buat invois juga?')) return;
+    let o = await call('admin_update_order', { id: +f.dataset.id, ship_date: f.elements.ship_date.value, ...(f.elements.tracking ? text(f, 'tracking') : {}), postage: amount(f.elements.postage.value, 'Pos'),
+      extras: rows(f, 'xl', 'xa').map(([l, a]) => ({ label: l.value, amount: amount(a.value, l.value || 'Caj') })) });
+    setOrder(o);
+    if (by?.name === 'issue') { o = await call('admin_issue_invoice', { id: o.id }); setOrder(o); }
+    openOrder(o.id); toast(by?.name === 'issue' ? `Invois ${o.invoice_no} telah dibuat` : 'Disimpan');
+  },
   pay: async f => { const o = await call('admin_add_payment', { id: +f.dataset.id, amount: amount(f.elements.amount.value, 'Jumlah'), method: f.elements.method.value, paid_on: f.elements.paid_on.value }); setOrder(o); openOrder(o.id); toast(`Resit ${o.payments.at(-1).receipt_no} telah dibuat`); },
   cake: async f => {
     const e = f.elements, id = formId(f), old = db.products.find(p => p.id === id);
@@ -473,7 +491,7 @@ const forms = {
     const photo = f.elements.qrfile.files[0]; if (photo) d.qr = await uploadPhoto(photo, 1600); else if (f.elements.noqr?.checked) d.qr = '';
     setData(await call('admin_save_settings', { ...db.settings, ...d, open: f.elements.open.checked, methods: rows($('#methods'), 'mn', 'ma').map(([n, a]) => ({ name: n.value.trim(), address: a.checked })) })); toast('Tetapan disimpan'); },
 };
-document.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter, () => forms[e.target.id](e.target)); });
+document.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter, () => forms[e.target.id](e.target, e.submitter)); });
 addEventListener('hashchange', () => { if (db) render(); });
 // Look for new orders each minute, unless something is being edited.
 setInterval(async () => {
