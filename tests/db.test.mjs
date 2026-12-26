@@ -13,22 +13,33 @@ test('database rules',async()=>{
  await bad(call(null,'place_order',ord({lines:[],expected_total:0})),/sekurang/);
  const cu=await call(null,'place_order',ord({lines:[],expected_total:0,custom:'Kek X'}));
  for(const l of [{product_id:2,variant:'Whole',qty:0},{product_id:2,variant:'Whole'},{product_id:99,variant:'Whole',qty:1},{product_id:2,variant:'Q',qty:1},{product_id:2,qty:1},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet']},{product_id:1,variant:'Set',qty:1},{product_id:1,variant:'Set',qty:1,picks:Array(5).fill('Red Velvet')},{product_id:1,variant:'Set',qty:1,picks:['a','b','c','d','e']}]) await bad(call(null,'place_order',line(l)),/./);
- for(const who of [null,OTHER]) for(const f of ['admin_load']) await bad(call(who,f),/permission denied|not an admin/);
- for(const f of ['admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings']){await bad(call(OTHER,f,{id:1}),/not an admin/);await bad(call(null,f,{id:1}),/permission denied/)}
- for(const f of ['next_number']) await bad(call(null,f,'INV'),/permission|exist/);
- for(const t of ['orders','settings','admins','payments']) await bad(db.transaction(async t2=>{await t2.exec('set local role authenticated');await t2.query('select * from '+t)}),/permission denied/);
+ for(const who of [null,OTHER]) for(const f of ['admin_load']) await bad(call(who,f),/permission denied|bukan admin/);
+ for(const f of ['admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings','admin_save_recipe','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing']){await bad(call(OTHER,f,{id:1}),/bukan admin/);await bad(call(null,f,{id:1}),/permission denied/)}
+ for(const f of ['next_number']) await bad(call(null,f,'INV'),/permission|exist/); for(const who of [null,OTHER]) await bad(call(who,'kitchen_json'),/permission denied/);
+ for(const t of ['orders','settings','admins','payments','recipes','ingredients','costings']) await bad(db.transaction(async t2=>{await t2.exec('set local role authenticated');await t2.query('select * from '+t)}),/permission denied/);
  await bad(call(ADMIN,'admin_issue_invoice',{id:cu.id}),/RM0/);
- let x=await call(ADMIN,'admin_update_order',{id:r.id,status:'confirmed',postage:1500,extras:[{label:'Diskaun',amount:-500}]}); assert.equal(x.total,45000);
+ let x=await call(ADMIN,'admin_update_order',{id:r.id,status:'confirmed',delivery:'sent',tracking:' JT123 ',postage:1500,extras:[{label:'Diskaun',amount:-500}]}); assert.equal(x.total,45000); assert.deepEqual([x.delivery,x.tracking],['sent','JT123']); await bad(call(ADMIN,'admin_update_order',{id:r.id,delivery:'x'}),/check/);
  x=await call(ADMIN,'admin_issue_invoice',{id:r.id}); assert.match(x.invoice_no,/^INV-\d{4}-0001$/); assert.equal((await call(ADMIN,'admin_issue_invoice',{id:r.id})).invoice_no,x.invoice_no);
  x=await call(ADMIN,'admin_add_payment',{id:r.id,amount:20000,method:'Bank'}); assert.equal(x.paid,20000); assert.equal(x.payments[0].balance,25000);
- await bad(call(ADMIN,'admin_add_payment',{id:r.id,amount:25001,method:'Bank'}),/more than/);
- await bad(call(ADMIN,'admin_update_order',{id:r.id,extras:[{label:'d',amount:-40000}]}),/already paid/);
+ await bad(call(ADMIN,'admin_add_payment',{id:r.id,amount:25001,method:'Bank'}),/melebihi/);
+ await bad(call(ADMIN,'admin_update_order',{id:r.id,extras:[{label:'d',amount:-40000}]}),/telah diterima/);
  x=await call(ADMIN,'admin_void_payment',{payment_id:x.payments[0].id}); assert.equal(x.paid,0);
  x=await call(ADMIN,'admin_add_payment',{id:r.id,amount:45000,method:'Tunai'}); assert.match(x.payments[1].receipt_no,/0002$/);
  assert.equal((await call(null,'view_order',{token:o.token})).order.paid,45000); await bad(call(null,'view_order',{token:u()}),/tidak dijumpai/);
- await bad(call(ADMIN,'admin_save_product',{category_id:2,name:'N',image:'javascript:x',variants:[{name:'W',price:1}]}),/photo/);
+ await bad(call(ADMIN,'admin_save_product',{category_id:2,name:'N',image:'javascript:x',variants:[{name:'W',price:1}]}),/gambar/i);
  let k=await call(ADMIN,'admin_save_product',{category_id:2,name:'N',variants:[{name:'W',price:1}]}); assert.equal(k.products.length,13);
  k=await call(ADMIN,'admin_delete_product',{id:2}); assert.equal((await call(ADMIN,'admin_load')).orders.find(z=>z.id===r.id).items[0].name,'Masam Manis');
  await call(ADMIN,'admin_save_settings',{...k.settings,closes_on:'2020-01-01'}); await bad(call(null,'place_order',ord()),/ditutup/);
  await call(ADMIN,'admin_save_settings',k.settings); const ph='0199999999',cq={lines:[{product_id:3,variant:'Loaf',qty:1}],expected_total:4000,phone:ph}; for(let i=0;i<5;i++)await call(null,'place_order',ord(cq)); await bad(call(null,'place_order',ord(cq)),/Terlalu/);
+ // private kitchen notes
+ let n=await call(ADMIN,'admin_save_ingredient',{name:'Butter',price:1250,size:250,unit:'g',base_qty:500}); const b=n.ingredients[0].id;
+ await bad(call(ADMIN,'admin_save_ingredient',{name:'X',price:1,size:0,unit:'g'}),/kandungan/);
+ n=await call(ADMIN,'admin_save_recipe',{product_id:3,name:'Sisik Ikan',ingredients:'Butter',steps:'Kukus'}); assert.equal(n.recipes[0].steps,'Kukus');
+ n=await call(ADMIN,'admin_save_costing',{product_id:3,name:'Sisik Ikan Whole',items:[{ingredient_id:b,qty:500.5}],labour:3000,utility:500,price:17000}); assert.equal(n.costings[0].items[0].qty,500.5);
+ for(const items of [[{ingredient_id:999,qty:1}],[{ingredient_id:b,qty:0}],[{ingredient_id:b}]]) await bad(call(ADMIN,'admin_save_costing',{name:'Y',items}),/bahan/i);
+ await bad(call(ADMIN,'admin_save_costing',{name:'Y',labour:-1}),/kurang/);
+ await bad(call(ADMIN,'admin_delete_ingredient',{id:b}),/Sisik Ikan Whole/);
+ await call(ADMIN,'admin_delete_product',{id:3}); const l=await call(ADMIN,'admin_load'); assert.equal(l.recipes[0].product_id,null); assert.equal(l.costings[0].product_id,null);
+ assert.deepEqual(Object.keys(await call(null,'catalog')).sort(),['categories','products','settings']);
+ await call(ADMIN,'admin_delete_costing',{id:l.costings[0].id}); n=await call(ADMIN,'admin_delete_ingredient',{id:b}); n=await call(ADMIN,'admin_delete_recipe',{id:l.recipes[0].id}); assert.deepEqual(n,{recipes:[],ingredients:[],costings:[]});
 });

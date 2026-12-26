@@ -14,7 +14,9 @@ export const toSen = v => { const n = Number(String(v).replace(/[,\sRMrm]/g, '')
 export const date = v => (v ? new Date(v.length === 10 ? `${v}T00:00:00+08:00` : v).toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric' }) : '');
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
 export const orderNo = id => `#${String(id).padStart(4, '0')}`;
-export const STATUS = { new: 'Baru', confirmed: 'Disahkan', ready: 'Siap', done: 'Selesai', cancelled: 'Batal' };
+export const STATUS = { new: 'Belum diproses', confirmed: 'Sedang diproses', done: 'Selesai', cancelled: 'Batal' };
+/** Delivery stages for an order. Self-pickup orders have no address and skip the "sent" stage. */
+export const deliveryStages = o => (o.address ? { pending: 'Belum dihantar', sent: 'Sudah dihantar', received: 'Sudah diterima' } : { pending: 'Belum diambil', received: 'Sudah diambil' });
 
 export function whatsapp(phone, text) {
   let n = String(phone).replace(/\D/g, '');

@@ -1,7 +1,7 @@
 import { call } from './store.js';
-import { html, $, put, rm, date, orderNo, STATUS, pageUrl, whatsapp } from './common.js';
+import { html, $, put, rm, date, orderNo, STATUS, deliveryStages, pageUrl, whatsapp } from './common.js';
 const q = new URLSearchParams(location.search), t = q.get('t');
-const STEPS = ['new', 'confirmed', 'ready', 'done'];
+const STEPS = ['new', 'confirmed', 'done'];
 try {
   const { order: o, settings: s } = await call('view_order', { token: t });
   const due = o.total - o.paid;
@@ -19,6 +19,7 @@ try {
     ${o.paid > 0 && html`<p class="total sub"><span>Telah dibayar</span><span>${rm(o.paid)}</span></p><p class="total sub"><span>Baki</span><b>${rm(due)}</b></p>`}
     ${o.custom && html`<p><b>Kek lain:</b> ${o.custom}</p>`}${o.note && html`<p><b>Catatan:</b> ${o.note}</p>`}
     <p><b>Penerimaan:</b> ${o.method}${o.address && html`<br>${o.address}`}</p>
+    ${o.status !== 'cancelled' && html`<p><b>Status penghantaran:</b> ${deliveryStages(o)[o.delivery] ?? deliveryStages(o).pending}${o.tracking && html`<br><b>No. tracking:</b> ${o.tracking}`}</p>`}
     ${s.bank && due > 0 && o.status !== 'cancelled' && html`<p class="notice"><b>Cara bayaran</b>\n${s.bank}</p>`}
     <p class="row">${o.invoice_no && html`<a class="btn ghost" href="${pageUrl('dokumen.html', { t })}">Invois ${o.invoice_no}</a>`}
       ${o.payments.filter(p => !p.voided).map(p => html`<a class="btn ghost" href="${pageUrl('dokumen.html', { t, r: p.id })}">Resit ${p.receipt_no}</a>`)}</p>

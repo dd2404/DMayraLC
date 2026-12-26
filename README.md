@@ -4,7 +4,7 @@
 |---|---|
 | `index.html` | Customers: choose cakes, see the total, send an order |
 | `pesanan.html` | Customers: check one order, using its private link |
-| `admin.html` | You: orders, baking list, cakes and prices, settings |
+| `admin.html` | You (in Malay): orders, payments, delivery, baking list, cakes and prices, recipes, cost calculator, settings |
 | `dokumen.html` | Invoice or receipt, to print or save as PDF |
 
 The site starts in **demo mode** (yellow bar at the top). Orders made in demo mode stay in that one browser.
@@ -13,8 +13,7 @@ The site starts in **demo mode** (yellow bar at the top). Orders made in demo mo
 ## Part 1: Put the site on GitHub
 
 1. The files are already in this repository.
-2. Free GitHub Pages only works with a **public** repository. This one is private, so either make it public
-   (**Settings > General > Danger Zone > Change visibility**) or use a paid GitHub plan. Customer details are never stored here.
+2. Free GitHub Pages only works with a **public** repository. Customer details, recipes and costs are never stored here.
 3. Go to **Settings > Pages**. Under "Deploy from a branch", choose `main` and `/ (root)`. Save.
 4. After a few minutes your link appears there. Add `admin.html` to the end of the link for the admin page.
 
@@ -31,17 +30,17 @@ The site starts in **demo mode** (yellow bar at the top). Orders made in demo mo
 6. On GitHub, open `js/config.js`, press the pencil, and paste both between the quotes. Commit.
    Never paste the **secret** or **service_role** key. The publishable key is safe to show.
 7. Wait a few minutes, reload your site, and check that the yellow bar is gone.
-8. Open `admin.html`, sign in, and fill in **Settings**, especially your bank details. Then send yourself a test order.
+8. Open `admin.html`, sign in, and fill in **Tetapan** (settings), especially your bank details. Then send yourself a test order.
 
 Supabase menu names change sometimes; if one looks different, search for the nearest match.
 
 ## Good to know
 
-- Customers' names, phones and addresses are in Supabase, not on GitHub.
+- Customers' names, phones and addresses, and your recipes and costs, are in Supabase, not on GitHub. Only an admin login can read recipes and costs.
 - An order link opens that customer's order, invoice and receipts, so it should only go to that customer.
 - Changing a price does not change past orders.
 - Free Supabase projects can pause after about a week without use. If that happens, press **Restore** in Supabase. Check this before each festive season.
-- The free plan has no automatic backups. In Supabase, open **Table Editor** and export `orders` and `payments` after each season.
+- The free plan has no automatic backups. In Supabase, open **Table Editor** and export `orders`, `payments`, `recipes`, `ingredients` and `costings` after each season.
 
 ## For developers
 
