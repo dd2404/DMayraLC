@@ -5,6 +5,10 @@ const cake = (id, category_id, name, flavour, whole, loaf, image) => ({
   id, category_id, name, flavour, image: `images/${image}.jpg`, variants: both(whole, loaf), pick_count: 0, pick_options: [], available: true });
 
 export const SEED = {
+  // Names only: prices and amounts are private and are filled in on the admin page.
+  ingredients: [['Butter', 1000, 'g'], ['Tepung pau', 1000, 'g'], ['Horlick', 1000, 'g'], ['Gula caster', 1000, 'g'], ['Telur', 30, 'biji']]
+    .map(([name, size, unit], i) => ({ id: i + 1, name, price: 0, size, unit, base: true, base_qty: 0 })),
+  defaults: { labour: 0, utility: 0, markup: 0 },
   categories: [
     { id: 1, name: 'Budget Layer Cakes', note: 'Dijual secara Set Kombo sahaja. Satu set mengandungi 5 jenis kek lapis. Menggunakan marjerin (cth: Buttercup / Planta / Puteri).' },
     { id: 2, name: 'Classic Layer Cakes', note: 'Kek lapis klasik yang mendapat tempat di hati pelanggan. Menggunakan pure butter (cth: Golden Churn, Anchor, Lurpak, Farm Fresh).' },

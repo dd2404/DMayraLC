@@ -160,37 +160,50 @@ const lineCost = (id, qty) => { const i = ingredient(id); return i && qty > 0 ? 
 const itemsCost = items => Math.round(items.reduce((s, x) => s + lineCost(x.ingredient_id, x.qty), 0));
 const percent = (profit, cost) => +(profit / cost * 100).toFixed(1);
 const priced = (cost, markup) => Math.round(cost * (1 + markup / 100));
-const isBase = id => ingredient(id)?.base_qty > 0;
+const isBase = id => !!ingredient(id)?.base;
+const unpriced = items => [...new Set(items.map(x => ingredient(x.ingredient_id)).filter(i => i && !i.price).map(i => i.name))].join(', ');
+/** What a handy amount costs, such as "100 g = RM0.36". */
+const example = (price, size, unit) => { const n = ['g', 'ml'].includes(unit) ? 100 : 1; return `${n} ${unit} = ${rm(Math.round(price * n / size))}`; };
 function costs() {
   return html`<div class="head"><h1>Kira kos</h1><button class="btn" data-a="costing" ${db.ingredients.length ? '' : 'disabled'}>Kira kos kek</button></div><p class="muted">Bahan + upah + utiliti = kos. Kos + peratus keuntungan = harga jualan. Pelanggan tidak dapat melihatnya.</p>${demoNote('Kiraan')}
     ${db.costings.length ? html`<div class="grid costgrid">${db.costings.map(c => { const b = itemsCost(c.items), t = b + c.labour + c.utility, price = c.markup == null ? c.price : priced(t, c.markup), u = price - t, base = itemsCost(c.items.filter(x => isBase(x.ingredient_id)));
       return html`<article class="panel"><h3>${c.name}</h3><ul class="lines"><li><span>1. Bahan<small>Asas ${rm(base)} + khas ${rm(b - base)}</small></span><span>${rm(b)}</span></li><li><span>2. Upah</span><span>${rm(c.labour)}</span></li><li><span>3. Utiliti</span><span>${rm(c.utility)}</span></li><li><b>Jumlah kos</b><b>${rm(t)}</b></li>
-        <li class="${u < 0 ? 'loss' : 'gain'}"><span>${u < 0 ? 'Rugi' : `Keuntungan${t ? ` ${percent(u, t)}%` : ''}`}</span><b>${rm(Math.abs(u))}</b></li></ul><p class="total"><span>Harga jualan</span><strong>${rm(price)}</strong></p>
+        <li class="${u < 0 ? 'loss' : 'gain'}"><span>${u < 0 ? 'Rugi' : `Keuntungan${t ? ` ${percent(u, t)}%` : ''}`}</span><b>${rm(Math.abs(u))}</b></li></ul>${unpriced(c.items) && html`<p class="danger">Harga belum diisi: ${unpriced(c.items)}</p>`}<p class="total"><span>Harga jualan</span><strong>${rm(price)}</strong></p>
         <p class="row"><button class="btn ghost" data-a="costing" data-id="${c.id}">Edit</button><button class="btn ghost" data-a="costing" data-copy="${c.id}">Salin</button><button class="link danger" data-a="delcosting" data-id="${c.id}">Padam</button></p></article>`; })}</div>`
       : html`<p class="empty">${db.ingredients.length ? 'Belum ada kiraan. Tekan “Kira kos kek” untuk mula.' : 'Mula dengan memasukkan bahan dan harganya di bawah.'}</p>`}
+    <form id="defaults" class="panel"><h2>Nilai biasa</h2><p class="muted">Isi sekali sahaja. Nilai ini masuk sendiri dalam setiap kiraan baharu, dan boleh diubah untuk kek tertentu.</p>
+      <div class="three">${[['labour', 'Upah (RM)', money(db.defaults.labour)], ['utility', 'Utiliti (RM)', money(db.defaults.utility)], ['markup', 'Keuntungan (%)', db.defaults.markup]].map(([n, l, v]) => html`<label>${l} <input name="${n}" inputmode="decimal" value="${+v ? v : ''}" placeholder="0"></label>`)}</div><button class="btn ghost">Simpan nilai biasa</button></form>
     <div class="head"><h2>Senarai bahan</h2><button class="btn ${db.ingredients.length ? 'ghost' : ''}" data-a="ingredient">Tambah bahan</button></div>
     <p class="muted">Bila harga bahan berubah, tukar di sini sekali sahaja. Semua kiraan akan dikemas kini.</p>
-    ${db.ingredients.length > 0 && html`<div class="cakelist">${db.ingredients.map(i => html`<div><span class="grow"><b>${i.name}</b><small>${rm(i.price)} untuk ${i.size} ${i.unit}${i.base_qty > 0 && ` · Bahan asas: ${i.base_qty} ${i.unit} sebiji kek`}</small></span><button class="btn ghost" data-a="ingredient" data-id="${i.id}">Edit</button></div>`)}</div>`}`;
+    ${db.ingredients.length > 0 && html`<div class="cakelist">${db.ingredients.map(i => html`<div><span class="grow"><b>${i.name}</b><small>${i.price ? `${rm(i.price)} untuk ${i.size} ${i.unit} · ${example(i.price, i.size, i.unit)}` : html`<span class="danger">Harga belum diisi</span>`}${i.base && ` · Bahan asas${i.base_qty > 0 ? `, biasanya ${i.base_qty} ${i.unit}` : ''}`}</small></span><button class="btn ghost" data-a="ingredient" data-id="${i.id}">Edit</button></div>`)}</div>`}`;
 }
 function editIngredient(id) {
-  const i = ingredient(id) ?? { name: '', price: '', size: '', unit: 'g', base_qty: 0 };
+  const i = ingredient(id) ?? { name: '', price: '', size: '', unit: 'g', base: false, base_qty: 0 };
   show(html`${head(id ? 'Edit bahan' : 'Tambah bahan')}<form id="ingredient" data-id="${id ?? ''}"><label>Nama bahan <input name="name" required maxlength="80" value="${i.name}" placeholder="Contoh: Butter, telur, kotak kek"></label>
-    <div class="three"><label>Harga satu pek (RM) <input name="price" required inputmode="decimal" value="${i.price === '' ? '' : money(i.price)}"></label><label>Isi satu pek <input name="size" required inputmode="decimal" value="${i.size}"></label>
-      <label>Unit <select name="unit">${['g', 'ml', 'biji', 'keping', 'sudu'].map(u => html`<option ${u === i.unit ? 'selected' : ''}>${u}</option>`)}</select></label></div><p class="muted">1 kg = 1000 g, 1 liter = 1000 ml. Contoh: telur sepapan ialah 30 biji.</p>
-    <label>Bahan asas? Isi kuantiti biasa untuk sebiji kek <input name="base_qty" inputmode="decimal" value="${i.base_qty || ''}"><small>Untuk bahan yang sama dalam semua kek, seperti butter dan telur. Bahan ini akan masuk sendiri dalam setiap kiraan baharu. Kosongkan jika bahan khas untuk kek tertentu sahaja.</small></label>
+    <div class="three"><label>Harga beli (RM) <input name="price" required inputmode="decimal" value="${i.price === '' ? '' : money(i.price)}"></label><label>Untuk berapa banyak <input name="size" required inputmode="decimal" value="${i.size}"></label>
+      <label>Unit <select name="unit">${['g', 'kg', 'ml', 'liter', 'biji', 'keping', 'sudu'].map(u => html`<option ${u === i.unit ? 'selected' : ''}>${u}</option>`)}</select></label></div><p class="muted">Contoh: gula sekilo ialah 1 kg. Telur sepapan ialah 30 biji.</p><p data-out="unit"></p>
+    <label class="check"><input type="checkbox" name="base" ${i.base ? 'checked' : ''}> Bahan asas (ada dalam semua kek)</label>
+    <label>Kuantiti biasa untuk sebiji kek (g, ml atau biji) <input name="base_qty" inputmode="decimal" value="${i.base_qty || ''}"><small>Kosongkan jika kuantitinya lain untuk setiap kek, contohnya telur. Anda isi semasa mengira kos kek itu.</small></label>
     <p class="row"><button class="btn">Simpan bahan</button>${id && html`<button type="button" class="link danger" data-a="delingredient" data-id="${id}">Padam bahan</button>`}</p></form>`);
+  unitCost();
 }
+/** Reads the ingredient form; kilograms and litres are stored as grams and millilitres. */
+function pack(f) {
+  const u = f.elements.unit.value, big = { kg: 'g', liter: 'ml' }[u];
+  return { size: quantity(f.elements.size.value) * (big ? 1000 : 1), unit: big ?? u };
+}
+function unitCost() { const f = $('#ingredient'), { size, unit } = pack(f), price = safe(f.elements.price.value); $('[data-out=unit]', f).textContent = price && size > 0 ? `Jadi ${example(price, size, unit)}.` : ''; }
 const itemRow = (base, x = { ingredient_id: null, qty: '' }) => html`<div class="pair item"><select name="ii" aria-label="Bahan"><option value="">Pilih bahan</option>${db.ingredients.filter(i => isBase(i.id) === base).map(i => html`<option value="${i.id}" ${i.id === x.ingredient_id ? 'selected' : ''}>${i.name}</option>`)}</select>
   <input name="iq" aria-label="Kuantiti" inputmode="decimal" value="${x.qty}"><span class="unit"></span><output></output><button type="button" class="x" data-a="rmrow" aria-label="Buang">×</button></div>`;
 function editCosting(id, copy) {
   const from = db.costings.find(x => x.id === (id ?? copy));
-  const c = from ? { ...from, name: id ? from.name : `${from.name} (salinan)` } : { name: '', product_id: null, labour: 0, utility: 0, price: 0, markup: 0, items: db.ingredients.filter(i => i.base_qty > 0).map(i => ({ ingredient_id: i.id, qty: i.base_qty })) };
+  const c = from ? { ...from, name: id ? from.name : `${from.name} (salinan)` } : { name: '', product_id: null, ...db.defaults, price: 0, items: db.ingredients.filter(i => i.base).map(i => ({ ingredient_id: i.id, qty: i.base_qty || '' })) };
   const rmField = (n, l, v) => html`<label>${l} <input name="${n}" inputmode="decimal" value="${v ? money(v) : ''}" placeholder="0.00"></label>`;
   show(html`${head(id ? 'Edit kiraan kos' : 'Kira kos kek')}<form id="costing" data-id="${id ?? ''}" data-by="${c.markup == null ? 'price' : 'markup'}">
     <div class="two"><label>Kek <select name="product_id">${productOptions(c.product_id)}</select></label><label>Nama kiraan <input name="name" required maxlength="100" value="${c.name}" placeholder="Contoh: Sicily Whole"></label></div>
     <h3>1. Bahan</h3>${[[true, 'Bahan asas', 'Sama untuk semua kek. Ubah kuantiti jika perlu.'], [false, 'Bahan khas', 'Hanya untuk kek ini.']].map(([base, title, hint]) => html`<div class="lab">${title} <small>${hint}</small></div>
       <div id="items-${base ? 'base' : 'own'}">${c.items.filter(x => isBase(x.ingredient_id) === base).map(x => itemRow(base, x))}</div>
-      ${db.ingredients.some(i => isBase(i.id) === base) ? html`<p><button type="button" class="btn ghost" data-a="additem" data-base="${base ? 1 : ''}">Tambah ${title.toLowerCase()}</button></p>` : html`<p class="muted">Belum ada ${title.toLowerCase()} dalam Senarai bahan.</p>`}`)}<p class="total sub"><span>Jumlah bahan</span><b data-out="items"></b></p>
+      ${db.ingredients.some(i => isBase(i.id) === base) ? html`<p><button type="button" class="btn ghost" data-a="additem" data-base="${base ? 1 : ''}">Tambah ${title.toLowerCase()}</button></p>` : html`<p class="muted">Belum ada ${title.toLowerCase()} dalam Senarai bahan.</p>`}`)}<p class="total sub"><span>Jumlah bahan</span><b data-out="items"></b></p><p class="danger" data-out="warn"></p>
     <div class="two"><div><h3>2. Upah</h3>${rmField('labour', 'Upah (RM)', c.labour)}</div><div><h3>3. Utiliti</h3>${rmField('utility', 'Elektrik, gas, air (RM)', c.utility)}</div></div>
     <p class="total"><span>Jumlah kos</span><strong data-out="cost"></strong></p>
     <h3>Keuntungan dan harga jualan</h3><p class="muted">Taip peratus keuntungan dan harga jualan dikira sendiri. Atau taip harga jualan untuk lihat peratusnya.</p>
@@ -208,7 +221,7 @@ function recount() {
   if (f.dataset.by === 'price') e.markup.value = safe(e.price.value) && cost ? percent(safe(e.price.value) - cost, cost) : '';
   else e.price.value = money(priced(cost, quantity(e.markup.value) || 0));
   const profit = safe(e.price.value) - cost, p = db.products.find(x => x.id === +e.product_id.value);
-  out('items', rm(b)); out('cost', rm(cost)); out('profit', profit < 0 ? `Rugi ${rm(-profit)}. Harga jualan lebih rendah daripada kos.` : `Untung ${rm(profit)}.`);
+  out('warn', unpriced(all) && `Harga belum diisi dalam Senarai bahan: ${unpriced(all)}.`); out('items', rm(b)); out('cost', rm(cost)); out('profit', profit < 0 ? `Rugi ${rm(-profit)}. Harga jualan lebih rendah daripada kos.` : `Untung ${rm(profit)}.`);
   out('shop', p ? `Harga di kedai sekarang: ${p.variants.map(v => `${v.name} ${rm(v.price)}`).join(', ')}.` : '');
   $('[data-out=profit]', f).classList.toggle('danger', profit < 0);
 }
@@ -285,6 +298,7 @@ document.addEventListener('input', e => {
     t.classList.toggle('changed', edits.has(t.dataset.edit)); $('#savebar').hidden = !edits.size; $('#savebar span').textContent = edits.size;
   }
   if (t.id === 'search') { search = t.value; list(); }
+  if (t.form?.id === 'ingredient') unitCost();
   if (t.form?.id === 'costing') { if (['markup', 'price'].includes(t.name)) t.form.dataset.by = t.name; recount(); }
 });
 const text = (f, ...names) => Object.fromEntries(names.map(n => [n, f.elements[n].value.trim()]));
@@ -306,14 +320,18 @@ const forms = {
   cat: async f => { setData(await call('admin_save_category', { id: formId(f), ...text(f, 'name', 'note') })); dlg.close(); toast('Kategori disimpan'); },
   recipe: async f => { setData(await call('admin_save_recipe', { id: formId(f), product_id: +f.elements.product_id.value || null, ...text(f, 'name', 'ingredients', 'steps', 'note') })); dlg.close(); toast('Resipi disimpan'); },
   ingredient: async f => {
-    const e = f.elements, size = quantity(e.size.value), base_qty = quantity(e.base_qty.value);
-    if (!(size > 0)) throw new Error('Isi satu pek: masukkan nombor seperti 1000.');
+    const e = f.elements, { size, unit } = pack(f), base_qty = quantity(e.base_qty.value);
+    if (!(size > 0)) throw new Error('Untuk berapa banyak: masukkan nombor seperti 1.');
     if (!(base_qty >= 0)) throw new Error('Kuantiti biasa: masukkan nombor seperti 250, atau kosongkan.');
-    setData(await call('admin_save_ingredient', { id: formId(f), ...text(f, 'name', 'unit'), price: amount(e.price.value, 'Harga'), size, base_qty })); dlg.close(); toast('Bahan disimpan');
+    setData(await call('admin_save_ingredient', { id: formId(f), ...text(f, 'name'), price: amount(e.price.value, 'Harga'), size, unit, base: e.base.checked, base_qty })); dlg.close(); toast('Bahan disimpan');
+  },
+  defaults: async f => {
+    const markup = quantity(f.elements.markup.value); if (!(markup >= 0)) throw new Error('Keuntungan: masukkan nombor seperti 40.');
+    setData(await call('admin_save_defaults', { labour: amount(f.elements.labour.value, 'Upah'), utility: amount(f.elements.utility.value, 'Utiliti'), markup })); toast('Nilai biasa disimpan');
   },
   costing: async f => {
     const e = f.elements, used = $$('.item').map((r, n) => [r, items()[n]]).filter(([r, x]) => x.ingredient_id || $('[name=iq]', r).value.trim()).map(([, x]) => x);
-    for (const x of used) { if (!x.ingredient_id) throw new Error('Pilih bahan untuk setiap baris.'); if (!(x.qty > 0)) throw new Error(`Masukkan kuantiti untuk ${ingredient(x.ingredient_id).name}.`); }
+    for (const x of used) { if (!x.ingredient_id) throw new Error('Pilih bahan untuk setiap baris.'); if (!(x.qty > 0)) throw new Error(`Masukkan kuantiti untuk ${ingredient(x.ingredient_id).name}, atau buang baris itu.`); }
     const markup = f.dataset.by === 'price' ? null : quantity(e.markup.value);
     if (markup != null && !(markup >= 0)) throw new Error('Peratus keuntungan: masukkan nombor seperti 40.');
     setData(await call('admin_save_costing', { markup, id: formId(f), product_id: +e.product_id.value || null, ...text(f, 'name'), items: used, labour: amount(e.labour.value, 'Upah'), utility: amount(e.utility.value, 'Utiliti'), price: amount(e.price.value, 'Harga jualan') }));
@@ -326,8 +344,8 @@ document.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter,
 addEventListener('hashchange', () => { if (db) render(); });
 // Look for new orders each minute, unless something is being edited.
 setInterval(async () => {
-  if (!db || dlg.open || tab() === 'settings' || document.hidden) return;
-  try { const next = await call('admin_load'); if (dlg.open || tab() === 'settings' || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) return;
+  if (!db || dlg.open || ['settings', 'costs'].includes(tab()) || document.hidden) return;
+  try { const next = await call('admin_load'); if (dlg.open || ['settings', 'costs'].includes(tab()) || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) return;
     db = next; render(); if (db.orders.length > known) toast('Ada tempahan baharu'); known = db.orders.length; } catch { /* try again next minute */ }
 }, 60000);
 start();

@@ -3,7 +3,9 @@
 import { SEED } from './seed.js';
 const KEY = 'dmayra-demo';
 const load = () => {
-  const db = { ...structuredClone(SEED), orders: [], payments: [], recipes: [], ingredients: [], costings: [], n: { order: 0, INV: 0, RES: 0 }, ...JSON.parse(localStorage.getItem(KEY)) };
+  const saved = JSON.parse(localStorage.getItem(KEY));
+  const db = { ...structuredClone(SEED), orders: [], payments: [], recipes: [], costings: [], n: { order: 0, INV: 0, RES: 0 }, ...saved };
+  if (saved && !saved.defaults) db.ingredients = saved.ingredients?.length ? saved.ingredients.map(i => ({ base: i.base_qty > 0, ...i })) : structuredClone(SEED.ingredients);
   db.orders = db.orders.map(o => ({ delivery: 'pending', tracking: '', ...o, status: o.status === 'ready' ? 'confirmed' : o.status })); // orders saved by an earlier version
   return db;
 };
@@ -15,7 +17,7 @@ const view = (db, o) => { const payments = db.payments.filter(p => p.order_id ==
   return { ...o, payments, paid: payments.filter(p => !p.voided).reduce((s, p) => s + p.amount, 0) }; };
 const cat = db => ({ settings: db.settings, categories: db.categories, products: db.products });
 const byName = l => [...l].sort((a, b) => a.name.localeCompare(b.name));
-const kitchen = db => ({ recipes: byName(db.recipes), ingredients: byName(db.ingredients), costings: byName(db.costings) });
+const kitchen = db => ({ defaults: db.defaults, recipes: byName(db.recipes), ingredients: byName(db.ingredients), costings: byName(db.costings) });
 const upsert = (list, row) => { const i = list.findIndex(x => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push({ ...row, id: Math.max(0, ...list.map(x => x.id)) + 1 }); };
 const addStock = (db, id, variant, delta) => {
   const pr = db.products.find(x => x.id === id), v = pr?.variants.find(x => x.name === variant);
@@ -83,6 +85,7 @@ const fns = {
     if (used) fail(`Bahan ini masih digunakan dalam kiraan: ${used}. Buang dari situ dahulu.`);
     db.ingredients = db.ingredients.filter(x => x.id !== p.id); return kitchen(db);
   },
+  admin_save_defaults(db, p) { db.defaults = p; return kitchen(db); },
   admin_save_costing(db, p) { if (p.items.some(i => !(i.qty > 0))) fail('Isi kuantiti untuk setiap bahan.'); upsert(db.costings, p); return kitchen(db); },
   admin_delete_costing(db, p) { db.costings = db.costings.filter(x => x.id !== p.id); return kitchen(db); },
   admin_save_settings(db, p) { db.settings = p; return cat(db); },
