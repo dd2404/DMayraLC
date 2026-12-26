@@ -1,5 +1,3 @@
-import { isDemo } from './store.js';
-
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 const part = v => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(part).join('') : v === false || v == null ? '' : esc(v));
@@ -17,6 +15,9 @@ export const orderNo = id => `#${String(id).padStart(4, '0')}`;
 export const STATUS = { new: 'Belum diproses', confirmed: 'Sedang diproses', done: 'Selesai', cancelled: 'Batal' };
 /** Delivery stages for an order. Self-pickup orders have no address and skip the "sent" stage. */
 export const deliveryStages = o => (o.address ? { pending: 'Belum dihantar', sent: 'Sudah dihantar', received: 'Sudah diterima' } : { pending: 'Belum diambil', received: 'Sudah diambil' });
+
+/** Who and where the cake goes, one per line. */
+export const deliverTo = o => [o.to_name, o.to_phone, o.address].filter(Boolean).join('\n');
 
 export function whatsapp(phone, text) {
   let n = String(phone).replace(/\D/g, '');
@@ -37,9 +38,4 @@ export function toast(message, bad = false) {
 export async function busy(btn, fn) {
   if (btn) btn.disabled = true;
   try { return await fn(); } catch (e) { toast(e.message, true); return undefined; } finally { if (btn) btn.disabled = false; }
-}
-if (isDemo) {
-  const b = document.createElement('p');
-  b.className = 'demo'; b.innerHTML = '<b>MOD DEMO.</b> Tempahan hanya disimpan dalam pelayar ini dan tidak dihantar kepada kedai.';
-  document.body.prepend(b);
 }

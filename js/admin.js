@@ -1,11 +1,11 @@
-import { call, session, signIn, signOut, isDemo, uploadPhoto } from './store.js';
-import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, toast, busy, pageUrl, whatsapp } from './common.js';
+import { call, session, signIn, signOut, uploadPhoto } from './store.js';
+import { html, $, $$, put, rm, toSen, date, today, orderNo, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp } from './common.js';
 
 const app = $('#app'), dlg = $('#dlg');
 const LABEL = { new: 'Belum', confirmed: 'Proses', done: 'Selesai', cancelled: 'Batal' };
 const FILTERS = { open: 'Belum selesai (semua)', unpaid: 'Belum selesai bayar', unsent: 'Belum dihantar / diambil', all: 'Semua tempahan', new: 'Status: Belum', confirmed: 'Status: Proses', done: 'Status: Selesai', cancelled: 'Status: Batal' };
-const TABS = { orders: 'Tempahan', baking: 'Senarai bakar', cakes: 'Kek, harga & stok', recipes: 'Resipi', costs: 'Kira kos', settings: 'Tetapan' };
-let db, filter = 'open', search = '', known = null;
+const TABS = { orders: 'Tempahan', customers: 'Pelanggan', baking: 'Senarai bakar', cakes: 'Kek, harga & stok', recipes: 'Resipi', costs: 'Kira kos', settings: 'Tetapan' };
+let db, filter = 'open', search = '', only = null, known = null; // only: order numbers of the customer being looked at
 let edits = new Map(); // prices and stock typed but not saved yet
 const tab = () => (TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'orders');
 const setData = d => { Object.assign(db, d); render(); };
@@ -15,7 +15,6 @@ const amount = (v, label) => { const n = v.trim() === '' ? 0 : toSen(v); if (Num
 const quantity = v => Number(v.trim().replace(',', '.'));
 const head = title => html`<div class="head"><h2>${title}</h2><button class="x" data-a="close" aria-label="Tutup">×</button></div>`;
 const show = content => { put(dlg, content); if (!dlg.open) dlg.showModal(); dlg.scrollTo(0, 0); };
-const demoNote = what => isDemo && html`<p class="notice"><b>Mod demo:</b> ${what} yang disimpan sekarang hanya ada dalam pelayar ini dan tidak akan dipindahkan ke pangkalan data nanti. Guna untuk mencuba sahaja dahulu.</p>`;
 const productOptions = id => html`<option value="">Tiada</option>${db.products.map(p => html`<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${p.name}</option>`)}`;
 
 function login() {
@@ -32,8 +31,8 @@ function render() {
   const t = tab(), fresh = db.orders.filter(o => o.status === 'new').length;
   put(app, html`<header class="bar"><div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="wrap"><b><img src="images/icon.svg" alt="">${db.settings.business}</b>
     <nav>${Object.entries(TABS).map(([k, v]) => html`<a href="#${k}" ${k === t ? html`aria-current="page"` : ''}>${v}${k === 'orders' && fresh > 0 && html` <i class="n">${fresh}</i>`}</a>`)}</nav>
-    <span class="row"><a href="index.html" target="_blank">Lihat kedai</a>${!isDemo && html`<button class="link" data-a="signout">Log keluar</button>`}</span></div></header>
-    <main class="wrap">${{ orders, baking, cakes, recipes, costs, settings }[t]()}</main>`);
+    <span class="row"><a href="index.html" target="_blank">Lihat kedai</a><button class="link" data-a="signout">Log keluar</button></span></div></header>
+    <main class="wrap">${{ orders, customers, baking, cakes, recipes, costs, settings }[t]()}</main>`);
   if (t === 'orders') list();
 }
 
@@ -52,9 +51,9 @@ const picker = (o, field, options, label) => html`<select class="pick ${field}-$
 const paidTag = o => (o.total > 0 && o.paid >= o.total ? html`<i class="tag good">Selesai bayar</i>` : o.paid ? html`<i class="tag warn">Baki ${rm(o.total - o.paid)}</i>` : html`<i class="tag">Belum bayar</i>`);
 function list() {
   const s = search.trim().toLowerCase().replace(/^#0*/, ''), test = shows[filter] ?? (o => o.status === filter);
-  const found = db.orders.filter(o => test(o) && (!s || [o.name, o.phone, String(o.id), o.invoice_no, o.tracking].some(x => x?.toLowerCase().includes(s))));
+  const found = db.orders.filter(o => test(o) && (only ? only.includes(o.id) : !s || [o.name, o.phone, o.to_name, o.to_phone, String(o.id), o.invoice_no, o.tracking].some(x => x?.toLowerCase().includes(s))));
   put($('#list'), found.length ? html`<table class="orders"><thead><tr><th>Tempahan</th><th>Pelanggan</th><th>Kek</th><th>Jumlah</th><th>Bayaran</th><th>Status</th><th>Penghantaran</th></tr></thead><tbody>${found.map(o => html`<tr data-open="${o.id}">
-    <td><button class="link" data-order="${o.id}">${orderNo(o.id)}</button><small>${date(o.created_at)}</small></td><td>${o.name}<small>${o.phone}</small></td>
+    <td><button class="link" data-order="${o.id}">${orderNo(o.id)}</button><small>${date(o.created_at)}</small></td><td>${o.name}<small>${o.phone}</small>${o.to_name && o.to_name !== o.name && html`<small>Untuk: ${o.to_name}</small>`}</td>
     <td>${o.items.map(i => `${i.qty} × ${i.name} ${i.variant}`).join(', ')}${o.custom && html`<small>Kek lain: ${o.custom}</small>`}</td><td>${rm(o.total)}</td>
     <td>${paidTag(o)}</td><td>${picker(o, 'status', LABEL, 'Status')}</td><td>${picker(o, 'delivery', deliveryStages(o), 'Penghantaran')}<small>${o.method}</small></td></tr>`)}</tbody></table>`
     : html`<p class="empty">${db.orders.length ? 'Tiada tempahan yang sepadan.' : 'Belum ada tempahan. Kongsi pautan kedai anda dan tempahan akan muncul di sini.'}</p>`);
@@ -67,7 +66,7 @@ function openOrder(id) {
   const sent = o.delivery !== 'pending' ? `\nPenghantaran: ${deliveryStages(o)[o.delivery]}${o.tracking ? ` (No. tracking: ${o.tracking})` : ''}` : '';
   show(html`${head(`${orderNo(o.id)} ${o.name}`)}
     <div class="two"><label>Status tempahan ${picker(o, 'status', LABEL, 'Status')}</label><label>${o.address ? 'Penghantaran' : 'Ambil sendiri'} ${picker(o, 'delivery', deliveryStages(o), 'Penghantaran')}</label></div>
-    <p>${o.phone}\n${o.method}${o.address && `\n${o.address}`}</p>
+    <p>Pembeli: ${o.name}, ${o.phone}\n${o.method}</p>${o.address && html`<p class="notice"><b>Hantar kepada:</b>\n${deliverTo(o)}</p>`}
     ${o.address && html`<form id="track" data-id="${o.id}" class="pair"><input name="tracking" aria-label="No. tracking" placeholder="No. tracking (jika ada)" maxlength="60" value="${o.tracking}"><button class="btn ghost">Simpan</button></form>`}
     ${o.custom && html`<p class="notice"><b>Kek lain diminta:</b> ${o.custom}\nMasukkan harganya di bawah “Caj lain”.</p>`}${o.note && html`<p class="notice"><b>Catatan:</b> ${o.note}</p>`}
     <ul class="lines plain">${o.items.map(i => html`<li><div><b>${i.qty} × ${i.name}</b> <span class="muted">${i.variant}</span>${i.picks.length > 0 && html`<small>${i.picks.join(', ')}</small>`}</div><span>${rm(i.price * i.qty)}</span></li>`)}</ul>
@@ -84,6 +83,13 @@ function openOrder(id) {
     <h3>Maklumkan pelanggan</h3><p class="row"><a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(o.phone, `Salam ${o.name}, status tempahan ${orderNo(o.id)}: ${STATUS[o.status]}.${sent}\n${link}`)}">Hantar status melalui WhatsApp</a></p>`);
   dlg.scrollTo(0, top);
 }
+
+// ---------- customers ----------
+const customers = () => html`<h1>Pelanggan</h1><p class="muted">Setiap pelanggan yang mendaftar, bersama alamat simpanan mereka. Tekan bilangan tempahan untuk melihat tempahannya.</p>
+  ${db.customers.length ? html`<div class="cakelist">${db.customers.map(c => { const own = live().filter(o => c.order_ids.includes(o.id));
+    return html`<div class="cust"><span class="grow"><b>${c.name}</b><small>${c.phone} · ${c.email}</small></span><span class="right"><button class="link" data-a="ordersof" data-email="${c.email}">${own.length} tempahan</button><small>${rm(own.reduce((s, o) => s + o.total, 0))}</small></span>
+      <a class="btn ghost" target="_blank" rel="noreferrer" href="${whatsapp(c.phone, `Salam ${c.name}, `)}">WhatsApp</a>
+      ${c.recipients.length > 0 && html`<details><summary>${c.recipients.length} alamat simpanan</summary>${c.recipients.map(r => html`<p class="pre"><b>${r.label}</b>\n${r.name}, ${r.phone}\n${r.address}</p>`)}</details>`}</div>`; })}</div>` : html`<p class="empty">Belum ada pelanggan yang mendaftar.</p>`}`;
 
 // ---------- baking list ----------
 function baking() {
@@ -137,7 +143,7 @@ function editCat(id) {
 }
 
 // ---------- recipes ----------
-const recipes = () => html`<div class="head"><h1>Resipi</h1><button class="btn" data-a="editrecipe">Tambah resipi</button></div><p class="muted">Simpanan peribadi anda. Pelanggan tidak dapat melihatnya.</p>${demoNote('Resipi')}
+const recipes = () => html`<div class="head"><h1>Resipi</h1><button class="btn" data-a="editrecipe">Tambah resipi</button></div><p class="muted">Simpanan peribadi anda. Pelanggan tidak dapat melihatnya.</p>
   ${db.recipes.length ? html`<div class="cakelist">${db.recipes.map(r => { const p = db.products.find(x => x.id === r.product_id);
     return html`<div>${p?.image ? html`<img src="${p.image}" alt="">` : html`<span class="noimg"></span>`}<span><b>${r.name}</b>${p && p.name !== r.name && html`<small>${p.name}</small>`}</span><button class="btn ghost" data-a="recipe" data-id="${r.id}">Buka</button></div>`; })}</div>`
     : html`<p class="empty">Belum ada resipi. Tekan “Tambah resipi” untuk menyimpan yang pertama.</p>`}`;
@@ -165,7 +171,7 @@ const unpriced = items => [...new Set(items.map(x => ingredient(x.ingredient_id)
 /** What a handy amount costs, such as "100 g = RM0.36". */
 const example = (price, size, unit) => { const n = ['g', 'ml'].includes(unit) ? 100 : 1; return `${n} ${unit} = ${rm(Math.round(price * n / size))}`; };
 function costs() {
-  return html`<div class="head"><h1>Kira kos</h1><button class="btn" data-a="costing" ${db.ingredients.length ? '' : 'disabled'}>Kira kos kek</button></div><p class="muted">Bahan + upah + utiliti = kos. Kos + peratus keuntungan = harga jualan. Pelanggan tidak dapat melihatnya.</p>${demoNote('Kiraan')}
+  return html`<div class="head"><h1>Kira kos</h1><button class="btn" data-a="costing" ${db.ingredients.length ? '' : 'disabled'}>Kira kos kek</button></div><p class="muted">Bahan + upah + utiliti = kos. Kos + peratus keuntungan = harga jualan. Pelanggan tidak dapat melihatnya.</p>
     ${db.costings.length ? html`<div class="grid costgrid">${db.costings.map(c => { const b = itemsCost(c.items), t = b + c.labour + c.utility, price = c.markup == null ? c.price : priced(t, c.markup), u = price - t, base = itemsCost(c.items.filter(x => isBase(x.ingredient_id)));
       return html`<article class="panel"><h3>${c.name}</h3><ul class="lines"><li><span>1. Bahan<small>Asas ${rm(base)} + khas ${rm(b - base)}</small></span><span>${rm(b)}</span></li><li><span>2. Upah</span><span>${rm(c.labour)}</span></li><li><span>3. Utiliti</span><span>${rm(c.utility)}</span></li><li><b>Jumlah kos</b><b>${rm(t)}</b></li>
         <li class="${u < 0 ? 'loss' : 'gain'}"><span>${u < 0 ? 'Rugi' : `Keuntungan${t ? ` ${percent(u, t)}%` : ''}`}</span><b>${rm(Math.abs(u))}</b></li></ul>${unpriced(c.items) && html`<p class="danger">Harga belum diisi: ${unpriced(c.items)}</p>`}<p class="total"><span>Harga jualan</span><strong>${rm(price)}</strong></p>
@@ -248,6 +254,7 @@ const remove = (fn, question, done) => async b => { if (!confirm(question)) retu
 const actions = {
   close: () => dlg.close(), signout: async () => { await signOut(); location.reload(); },
   reload: () => start(),
+  ordersof: b => { const c = db.customers.find(x => x.email === b.dataset.email); search = c.name; only = c.order_ids; filter = 'all'; location.hash = 'orders'; },
   rmrow: b => { b.closest('.pair').remove(); if ($('#costing')) recount(); },
   addrow: () => append('#extras', extraRow()), addsize: () => append('#sizes', sizeRow()), addmethod: () => append('#methods', methodRow()), additem: b => { const base = !!b.dataset.base; append(base ? '#items-base' : '#items-own', itemRow(base)); recount(); },
   invoice: async b => { const o = await call('admin_issue_invoice', { id: idOf(b) }); setOrder(o); openOrder(o.id); toast(`Invois ${o.invoice_no} telah dibuat`); },
@@ -297,7 +304,7 @@ document.addEventListener('input', e => {
     if (t.value === (field === 'price' ? money(v.price) : String(v.stock ?? ''))) edits.delete(t.dataset.edit); else edits.set(t.dataset.edit, { value: t.value, was: edits.get(t.dataset.edit)?.was ?? v.stock ?? null });
     t.classList.toggle('changed', edits.has(t.dataset.edit)); $('#savebar').hidden = !edits.size; $('#savebar span').textContent = edits.size;
   }
-  if (t.id === 'search') { search = t.value; list(); }
+  if (t.id === 'search') { search = t.value; only = null; list(); }
   if (t.form?.id === 'ingredient') unitCost();
   if (t.form?.id === 'costing') { if (['markup', 'price'].includes(t.name)) t.form.dataset.by = t.name; recount(); }
 });

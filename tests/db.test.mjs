@@ -1,22 +1,33 @@
-import {make,ADMIN,OTHER} from './db.mjs'; import assert from 'node:assert/strict'; import {test} from 'node:test'; import {randomUUID as u} from 'node:crypto';
+import {make,ADMIN,OTHER,BUYER} from './db.mjs'; import assert from 'node:assert/strict'; import {test} from 'node:test'; import {randomUUID as u} from 'node:crypto';
 const {db,call}=await make();
-const ord=(o={})=>({token:u(),name:'Ali',phone:'0'+(100000000+Math.floor(Math.random()*8e8)),address:'x',method:'Pos: J&T',lines:[{product_id:2,variant:'Whole',qty:2},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet','Mango Cheese','Coffee Cheese','Chocolate Cheese','Chocolate Cadbury']}],expected_total:44000,...o});
+const ord=(o={})=>({token:u(),to_name:'Mak',to_phone:'012-345 6789',address:'x',method:'Pos: J&T',lines:[{product_id:2,variant:'Whole',qty:2},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet','Mango Cheese','Coffee Cheese','Chocolate Cheese','Chocolate Cadbury']}],expected_total:44000,...o});
 const bad=(p,re)=>assert.rejects(p,e=>{assert.match(e.message,re);return true});
 test('database rules',async()=>{
- const c=await call(null,'catalog'); assert.equal(c.products.length,12); assert.ok(!('bank' in c.settings));
- const o=ord(); const r=await call(null,'place_order',o); assert.deepEqual(await call(null,'place_order',o),r);
+ const c=await call(null,'catalog'); assert.equal(c.products.length,12); assert.ok(!('bank' in c.settings)&&!('customers' in c));
+ // customer accounts
+ await bad(call(null,'place_order',ord()),/permission denied/); await bad(call(BUYER,'place_order',ord()),/lengkapkan/); await bad(call(BUYER,'save_recipient',{label:'x'}),/lengkapkan/);
+ for(const f of ['my_account','save_profile','save_recipient','delete_recipient']) await bad(call(null,f,f==='my_account'?undefined:{}),/permission denied/);
+ await bad(call(BUYER,'save_profile',{name:'Ali',phone:'12'}),/semak/); let me=await call(BUYER,'save_profile',{name:'Ali',phone:'017-111 2222'}); assert.deepEqual(me,{profile:{name:'Ali',phone:'0171112222'},recipients:[],orders:[]});
+ await call(OTHER,'save_profile',{name:'Abu',phone:'0181112222'}); me=await call(BUYER,'save_recipient',{label:'Rumah mak',name:'Mak',phone:'0191112222',address:'A'}); const rid=me.recipients[0].id;
+ await bad(call(OTHER,'save_recipient',{id:rid,label:'x',name:'x',phone:'0191112222',address:'x'}),/tidak dijumpai/); assert.equal((await call(OTHER,'delete_recipient',{id:rid})).recipients.length,0);
+ me=await call(BUYER,'save_recipient',{id:rid,label:'Mak',name:'Mak',phone:'0191112222',address:'B'}); assert.deepEqual(me.recipients.map(x=>x.address),['B']);
+ const so=ord({save:true,label:'Kawan',address:'Z'}); await call(BUYER,'place_order',so); await call(BUYER,'place_order',so); me=await call(BUYER,'my_account'); assert.deepEqual([me.recipients.map(x=>x.label),me.orders.length,me.orders[0].to_name,me.orders[0].to_phone,me.orders[0].name,me.orders[0].phone],[['Mak','Kawan'],1,'Mak','0123456789','Ali','0171112222']); assert.ok(!('user_id' in me.orders[0]));
+ assert.equal((await call(OTHER,'my_account')).orders.length,0); const cs=(await call(ADMIN,'admin_load')).customers; assert.deepEqual(cs.map(x=>[x.name,x.email,x.recipients.length,x.order_ids.length]),[['Abu','b',0,0],['Ali','c@d.my',2,1]]);
+ await bad(call(BUYER,'place_order',ord({save:true,label:''})),/Nama simpanan/); await bad(call(BUYER,'place_order',ord({to_name:''})),/penerima/); assert.equal((await call(BUYER,'delete_recipient',{id:rid})).recipients.length,1);
+ const age=()=>db.exec(`update orders set created_at=created_at-interval '1 hour'`);
+ const o=ord(); const r=await call(BUYER,'place_order',o); assert.deepEqual(await call(BUYER,'place_order',o),r);
  const line=l=>ord({lines:[l],expected_total:0});
- await bad(call(null,'place_order',ord({expected_total:1})),/Harga/);
- await bad(call(null,'place_order',ord({method:'x'})),/kaedah/);
- await bad(call(null,'place_order',ord({address:''})),/Alamat/);
- await call(null,'place_order',ord({address:'',method:'Ambil sendiri: PBU'}));
- await bad(call(null,'place_order',ord({lines:[],expected_total:0})),/sekurang/);
- const cu=await call(null,'place_order',ord({lines:[],expected_total:0,custom:'Kek X'}));
- for(const l of [{product_id:2,variant:'Whole',qty:0},{product_id:2,variant:'Whole'},{product_id:99,variant:'Whole',qty:1},{product_id:2,variant:'Q',qty:1},{product_id:2,qty:1},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet']},{product_id:1,variant:'Set',qty:1},{product_id:1,variant:'Set',qty:1,picks:Array(5).fill('Red Velvet')},{product_id:1,variant:'Set',qty:1,picks:['a','b','c','d','e']}]) await bad(call(null,'place_order',line(l)),/./);
+ await bad(call(BUYER,'place_order',ord({expected_total:1})),/Harga/);
+ await bad(call(BUYER,'place_order',ord({method:'x'})),/kaedah/);
+ await bad(call(BUYER,'place_order',ord({address:''})),/Alamat/);
+ await call(BUYER,'place_order',ord({address:'',method:'Ambil sendiri: PBU'}));
+ await bad(call(BUYER,'place_order',ord({lines:[],expected_total:0})),/sekurang/);
+ const cu=await call(BUYER,'place_order',ord({lines:[],expected_total:0,custom:'Kek X'}));
+ for(const l of [{product_id:2,variant:'Whole',qty:0},{product_id:2,variant:'Whole'},{product_id:99,variant:'Whole',qty:1},{product_id:2,variant:'Q',qty:1},{product_id:2,qty:1},{product_id:1,variant:'Set',qty:1,picks:['Red Velvet']},{product_id:1,variant:'Set',qty:1},{product_id:1,variant:'Set',qty:1,picks:Array(5).fill('Red Velvet')},{product_id:1,variant:'Set',qty:1,picks:['a','b','c','d','e']}]) await bad(call(BUYER,'place_order',line(l)),/./);
  for(const who of [null,OTHER]) for(const f of ['admin_load']) await bad(call(who,f),/permission denied|bukan admin/);
  for(const f of ['admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings','admin_save_prices','admin_save_recipe','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing','admin_save_defaults']){await bad(call(OTHER,f,{id:1}),/bukan admin/);await bad(call(null,f,{id:1}),/permission denied/)}
  for(const f of ['next_number']) await bad(call(null,f,'INV'),/permission|exist/); for(const who of [null,OTHER]) await bad(call(who,'kitchen_json'),/permission denied/); await bad(db.transaction(async t=>{await t.exec('set local role anon');await t.query(`select add_stock(4,'Loaf',5)`)}),/permission denied/);
- for(const t of ['orders','settings','admins','payments','recipes','ingredients','costings','cost_defaults']) await bad(db.transaction(async t2=>{await t2.exec('set local role authenticated');await t2.query('select * from '+t)}),/permission denied/);
+ for(const t of ['orders','settings','admins','payments','recipes','ingredients','costings','cost_defaults','customers','recipients']) await bad(db.transaction(async t2=>{await t2.exec('set local role authenticated');await t2.query('select * from '+t)}),/permission denied/);
  await bad(call(ADMIN,'admin_issue_invoice',{id:cu.id}),/RM0/);
  let x=await call(ADMIN,'admin_update_order',{id:r.id,status:'confirmed',delivery:'sent',tracking:' JT123 ',postage:1500,extras:[{label:'Diskaun',amount:-500}]}); assert.equal(x.total,45000); assert.deepEqual([x.delivery,x.tracking],['sent','JT123']); await bad(call(ADMIN,'admin_update_order',{id:r.id,delivery:'x'}),/check/);
  x=await call(ADMIN,'admin_issue_invoice',{id:r.id}); assert.match(x.invoice_no,/^INV-\d{4}-0001$/); assert.equal((await call(ADMIN,'admin_issue_invoice',{id:r.id})).invoice_no,x.invoice_no);
@@ -29,19 +40,19 @@ test('database rules',async()=>{
  await bad(call(ADMIN,'admin_save_product',{category_id:2,name:'N',image:'javascript:x',variants:[{name:'W',price:1}]}),/gambar/i);
  let k=await call(ADMIN,'admin_save_product',{category_id:2,name:'N',variants:[{name:'W',price:1}]}); assert.equal(k.products.length,13);
  k=await call(ADMIN,'admin_delete_product',{id:2}); assert.equal((await call(ADMIN,'admin_load')).orders.find(z=>z.id===r.id).items[0].name,'Masam Manis');
- await call(ADMIN,'admin_save_settings',{...k.settings,closes_on:'2020-01-01'}); await bad(call(null,'place_order',ord()),/ditutup/);
- await call(ADMIN,'admin_save_settings',k.settings); const ph='0199999999',cq={lines:[{product_id:3,variant:'Loaf',qty:1}],expected_total:4000,phone:ph}; for(let i=0;i<5;i++)await call(null,'place_order',ord(cq)); await bad(call(null,'place_order',ord(cq)),/Terlalu/);
+ await call(ADMIN,'admin_save_settings',{...k.settings,closes_on:'2020-01-01'}); await bad(call(BUYER,'place_order',ord()),/ditutup/);
+ await call(ADMIN,'admin_save_settings',k.settings); await age(); const cq={lines:[{product_id:3,variant:'Loaf',qty:1}],expected_total:4000}; for(let i=0;i<5;i++)await call(BUYER,'place_order',ord(cq)); await bad(call(BUYER,'place_order',ord(cq)),/Terlalu/); await age();
  // prices and stock
  const st=async(id,v)=>(await call(null,'catalog')).products.find(x=>x.id===id).variants.find(x=>x.name===v), chg=(...changes)=>call(ADMIN,'admin_save_prices',{changes});
  await chg({product_id:4,variant:'Loaf',price:4200,stock:3,was:null},{product_id:4,variant:'Whole',price:18500}); assert.deepEqual(await st(4,'Loaf'),{name:'Loaf',price:4200,stock:3}); assert.equal((await st(4,'Whole')).price,18500);
  const buy=(qty,o={})=>ord({lines:[{product_id:4,variant:'Loaf',qty}],expected_total:4200*qty,...o});
- await bad(call(null,'place_order',buy(4)),/Tinggal 3/); const s1=buy(2), s2=await call(null,'place_order',s1); await call(null,'place_order',s1); assert.equal((await st(4,'Loaf')).stock,1);
+ await bad(call(BUYER,'place_order',buy(4)),/Tinggal 3/); const s1=buy(2), s2=await call(BUYER,'place_order',s1); await call(BUYER,'place_order',s1); assert.equal((await st(4,'Loaf')).stock,1);
  await bad(chg({product_id:4,variant:'Loaf',stock:9,was:3}),/baru berubah/); await bad(chg({product_id:4,variant:'Loaf',stock:-1,was:1}),/stok/); await bad(chg({product_id:4,variant:'Q',price:1}),/berubah/);
  await call(ADMIN,'admin_update_order',{id:s2.id,status:'cancelled'}); await call(ADMIN,'admin_update_order',{id:s2.id,tracking:'x'}); assert.equal((await st(4,'Loaf')).stock,3);
- await call(null,'place_order',buy(3)); await bad(call(null,'place_order',buy(1)),/telah habis/); await bad(call(ADMIN,'admin_update_order',{id:s2.id,status:'new'}),/telah habis/);
- await bad(call(null,'place_order',ord({lines:[{product_id:4,variant:'Whole',qty:1},{product_id:4,variant:'Loaf',qty:1}],expected_total:22700})),/telah habis/);
+ await call(BUYER,'place_order',buy(3)); await bad(call(BUYER,'place_order',buy(1)),/telah habis/); await bad(call(ADMIN,'admin_update_order',{id:s2.id,status:'new'}),/telah habis/);
+ await bad(call(BUYER,'place_order',ord({lines:[{product_id:4,variant:'Whole',qty:1},{product_id:4,variant:'Loaf',qty:1}],expected_total:22700})),/telah habis/);
  const c4=(await call(null,'catalog')).products.find(x=>x.id===4); await call(ADMIN,'admin_save_product',{...c4,variants:[{name:'Loaf',price:4300,stock:50},{name:'Mini',price:100,stock:2}]}); assert.equal((await st(4,'Loaf')).stock,0); assert.equal((await st(4,'Mini')).stock,2);
- await chg({product_id:4,variant:'Loaf',stock:null,was:0}); await call(null,'place_order',ord({lines:[{product_id:4,variant:'Loaf',qty:9}],expected_total:38700})); assert.equal((await st(4,'Loaf')).stock,null);
+ await chg({product_id:4,variant:'Loaf',stock:null,was:0}); await call(BUYER,'place_order',ord({lines:[{product_id:4,variant:'Loaf',qty:9}],expected_total:38700})); assert.equal((await st(4,'Loaf')).stock,null);
  // private kitchen notes
  let n=await call(ADMIN,'admin_save_ingredient',{name:'Butter',price:1250,size:250,unit:'g',base:true,base_qty:500}); assert.equal(n.ingredients.length,6); const b=n.ingredients.find(i=>i.price===1250).id; assert.equal(n.ingredients.find(i=>i.id===b).base,true); for(const i of n.ingredients) if(i.id!==b) await call(ADMIN,'admin_delete_ingredient',{id:i.id});
  n=await call(ADMIN,'admin_save_defaults',{labour:0,utility:1200,markup:12.5}); assert.deepEqual(n.defaults,{labour:0,utility:1200,markup:12.5}); for(const d of [{},{labour:0,utility:-1,markup:1},{labour:0,utility:1}]) await bad(call(ADMIN,'admin_save_defaults',d),/semak/);
