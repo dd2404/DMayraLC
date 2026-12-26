@@ -64,7 +64,6 @@ alter table public.orders add column if not exists user_id uuid references auth.
   add column if not exists to_name text not null default '', add column if not exists to_phone text not null default '',
   add column if not exists ship_date date; -- the day the cake is posted or picked up, printed on the invoice
 create index if not exists orders_user on public.orders(user_id, created_at);
-create table if not exists public.counters (kind text, year int, n int not null, primary key (kind, year));
 
 alter table public.admins enable row level security;
 alter table public.settings enable row level security;
@@ -72,14 +71,13 @@ alter table public.categories enable row level security;
 alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.payments enable row level security;
-alter table public.counters enable row level security;
 alter table public.recipes enable row level security;
 alter table public.ingredients enable row level security;
 alter table public.costings enable row level security;
 alter table public.cost_defaults enable row level security;
 alter table public.customers enable row level security;
 alter table public.recipients enable row level security;
-revoke all on public.admins, public.settings, public.categories, public.products, public.orders, public.payments, public.counters,
+revoke all on public.admins, public.settings, public.categories, public.products, public.orders, public.payments,
   public.recipes, public.ingredients, public.costings, public.cost_defaults, public.customers, public.recipients from anon, authenticated;
 
 -- ---------- helpers ----------
@@ -94,14 +92,9 @@ end $$;
 create or replace function public.my_today() returns date language sql stable set search_path = '' as $$
   select (now() at time zone 'Asia/Kuala_Lumpur')::date $$;
 
--- Gap-free numbers such as INV-2026-0001.
-create or replace function public.next_number(p_kind text) returns text language plpgsql security definer set search_path = '' as $$
-declare y int := extract(year from public.my_today()); v int;
-begin
-  insert into public.counters values (p_kind, y, 1)
-    on conflict (kind, year) do update set n = public.counters.n + 1 returning n into v;
-  return p_kind || '-' || y || '-' || lpad(v::text, greatest(4, length(v::text)), '0');
-end $$;
+-- The number on invoices and receipts: DM, then the year, month and number of the order, such as DM2026/12/0001.
+create or replace function public.order_code(o public.orders) returns text language sql stable security definer set search_path = '' as $$
+  select 'DM' || to_char(o.created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY/MM/') || lpad(o.id::text, greatest(4, length(o.id::text)), '0') $$;
 
 create or replace function public.need_text(v text, label text, max_len int, required boolean default true) returns text
 language plpgsql immutable set search_path = '' as $$
@@ -320,13 +313,13 @@ begin
   if o.status = 'cancelled' then raise exception 'Tempahan ini telah dibatalkan.'; end if;
   if o.total = 0 then raise exception 'Masukkan harga dahulu. Jumlah masih RM0.00.'; end if;
   if o.invoice_no is null then
-    update public.orders set invoice_no = public.next_number('INV'), invoice_date = public.my_today() where id = o.id returning * into o;
+    update public.orders set invoice_no = public.order_code(o), invoice_date = public.my_today() where id = o.id returning * into o;
   end if;
   return public.order_json(o);
 end $$;
 
 create or replace function public.admin_add_payment(p jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare o public.orders; v_amount int := (p->>'amount')::int; v_due bigint;
+declare o public.orders; v_amount int := (p->>'amount')::int; v_due bigint; v_n int;
 begin
   perform public.require_admin();
   select * into o from public.orders where id = (p->>'id')::int for update;
@@ -335,8 +328,10 @@ begin
   select o.total - coalesce(sum(amount), 0) into v_due from public.payments where order_id = o.id and not voided;
   if v_amount is null or v_amount <= 0 then raise exception 'Masukkan jumlah yang diterima.'; end if;
   if v_amount > v_due then raise exception 'Jumlah itu melebihi baki yang perlu dibayar.'; end if;
+  -- The first receipt has the order's own number; later ones end in -2, -3 and so on.
+  select count(*) + 1 into v_n from public.payments where order_id = o.id;
   insert into public.payments (order_id, receipt_no, amount, method, paid_on, order_total, balance)
-    values (o.id, public.next_number('RES'), v_amount, public.need_text(p->>'method', 'Cara bayaran', 60), coalesce((p->>'paid_on')::date, public.my_today()), o.total, v_due - v_amount);
+    values (o.id, public.order_code(o) || case when v_n > 1 then '-' || v_n else '' end, v_amount, public.need_text(p->>'method', 'Cara bayaran', 60), coalesce((p->>'paid_on')::date, public.my_today()), o.total, v_due - v_amount);
   return public.order_json(o);
 end $$;
 
@@ -557,7 +552,7 @@ end $$;
 -- ---------- who may call what ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname in ('is_admin','require_admin','my_today','next_number','need_text','need_phone','catalog_json','order_json','catalog','place_order','view_order','my_account','save_profile','save_recipient','delete_recipient',
+    where n.nspname = 'public' and p.proname in ('is_admin','require_admin','my_today','order_code','need_text','need_phone','catalog_json','order_json','catalog','place_order','view_order','my_account','save_profile','save_recipient','delete_recipient',
       'admin_load','admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings',
       'kitchen_json','add_stock','admin_save_prices','admin_save_recipe','admin_add_recipes','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing','admin_save_defaults','request_reset','admin_start_reset')
   loop
