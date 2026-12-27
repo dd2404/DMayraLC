@@ -107,18 +107,22 @@ const customers = () => html`<h1>Pelanggan</h1><p class="muted">Setiap pelanggan
       ${c.recipients.length > 0 && html`<details><summary>${c.recipients.length} alamat simpanan</summary>${c.recipients.map(r => html`<p class="pre"><b>${r.label}</b>\n${r.name}, ${r.phone}\n${r.address}</p>`)}</details>`}</div>`; })}</div>` : html`<p class="empty">Belum ada pelanggan yang mendaftar.</p>`}`;
 
 // ---------- baking list ----------
+const LOAVES = 5; // one whole cake is cut into five loaves
 function baking() {
-  const todo = db.orders.filter(shows.open), m = new Map(), combo = new Map();
+  const todo = db.orders.filter(o => shows.open(o) && o.delivery === 'pending'), m = new Map(), combo = new Map();
   const add = (map, a, b, n) => { const r = map.get(a) ?? {}; r[b] = (r[b] ?? 0) + n; map.set(a, r); };
   let fromStock = 0;
-  for (const o of todo) for (const i of o.items) { if (i.stocked) fromStock += i.qty; else if (i.picks.length) i.picks.forEach(p => add(combo, p, 'n', i.qty)); else add(m, i.name, i.variant, i.qty); }
-  const sizes = [...new Set([...m.values()].flatMap(Object.keys))], custom = todo.filter(o => o.custom);
+  for (const o of todo) for (const i of o.items) { if (i.stocked) fromStock += i.qty; else if (i.picks.length) i.picks.forEach(p => add(combo, p, 'Loaf', i.qty)); else add(m, i.name, i.variant, i.qty); }
+  const all = [...m.values(), ...combo.values()], sizes = [...new Set(['Whole', 'Loaf', ...[...m.values()].flatMap(Object.keys)])], custom = todo.filter(o => o.custom);
+  const cut = r => Math.ceil((r.Loaf ?? 0) / LOAVES), bake = r => (r.Whole ?? 0) + cut(r), spare = r => cut(r) * LOAVES - (r.Loaf ?? 0), sum = f => all.reduce((t, r) => t + f(r), 0);
   const sorted = map => [...map].sort((a, b) => a[0].localeCompare(b[0]));
-  return html`<h1>Senarai bakar</h1><p class="muted">Semua kek dalam tempahan berstatus Belum atau Proses (${todo.length} tempahan).${fromStock > 0 && ` Tidak termasuk ${fromStock} kek yang diambil daripada stok sedia ada.`}</p>
-    ${!m.size && !combo.size && !custom.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
-    ${m.size > 0 && html`<table class="bake"><thead><tr><th>Kek</th>${sizes.map(s => html`<th>${s}</th>`)}</tr></thead><tbody>${sorted(m).map(([n, r]) => html`<tr><td>${n}</td>${sizes.map(s => html`<td>${r[s] ?? '–'}</td>`)}</tr>`)}</tbody></table>`}
-    ${combo.size > 0 && html`<h2>Untuk set kombo</h2><table class="bake"><thead><tr><th>Perisa</th><th>Bilangan</th></tr></thead><tbody>${sorted(combo).map(([n, r]) => html`<tr><td>${n}</td><td>${r.n}</td></tr>`)}</tbody></table>`}
-    ${custom.length > 0 && html`<h2>Permintaan khas</h2><ul>${custom.map(o => html`<li>${o.code} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
+  const table = (map, cols, title) => html`<table class="bake"><thead><tr><th>${title}</th>${cols.map(s => html`<th>${s}</th>`)}<th>Bakar</th></tr></thead><tbody>${sorted(map).map(([n, r]) => html`<tr><td>${n}</td>${cols.map(s => html`<td>${r[s] ?? '–'}</td>`)}<td><b>${bake(r)} biji</b>${spare(r) > 0 && html`<small>lebih ${spare(r)} loaf</small>`}</td></tr>`)}</tbody></table>`;
+  return html`<h1>Senarai bakar</h1><p class="muted">Semua kek dalam ${todo.length} tempahan yang belum selesai dan belum dihantar. 1 biji kek = ${LOAVES} loaf.${fromStock > 0 && ` Tidak termasuk ${fromStock} kek yang diambil daripada stok sedia ada.`}</p>
+    ${all.length > 0 && html`<div class="bakesum"><p><b>${sum(bake)}</b> biji perlu dibakar</p><p><b>${sum(r => r.Whole ?? 0)}</b> Whole disediakan</p><p><b>${sum(r => r.Loaf ?? 0)}</b> Loaf disediakan</p></div>`}
+    ${!all.length && !custom.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
+    ${m.size > 0 && table(m, sizes, 'Kek')}
+    ${combo.size > 0 && html`<h2>Untuk set kombo</h2>${table(combo, ['Loaf'], 'Perisa')}`}
+    ${custom.length > 0 && html`<h2>Permintaan khas</h2><p class="muted">Belum termasuk dalam kiraan di atas.</p><ul>${custom.map(o => html`<li>${o.code} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
 }
 
 // ---------- cakes ----------
