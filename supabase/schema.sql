@@ -65,6 +65,9 @@ alter table public.orders add column if not exists user_id uuid references auth.
   add column if not exists code text unique, -- the number people see on the order, invoice and receipt
   add column if not exists ship_date date; -- the day the cake is posted or picked up, printed on the invoice
 create index if not exists orders_user on public.orders(user_id, created_at);
+-- Cakes already baked and still here, counted in loaves (a whole cake is five). The key is p<product id>, or s:<flavour> for a combo set.
+create table if not exists public.baked (key text primary key, loaves int not null check (loaves >= 0));
+alter table public.orders add column if not exists baked_used jsonb not null default '{}'; -- what this order took from there when it was sent
 
 alter table public.admins enable row level security;
 alter table public.settings enable row level security;
@@ -78,8 +81,9 @@ alter table public.costings enable row level security;
 alter table public.cost_defaults enable row level security;
 alter table public.customers enable row level security;
 alter table public.recipients enable row level security;
+alter table public.baked enable row level security;
 revoke all on public.admins, public.settings, public.categories, public.products, public.orders, public.payments,
-  public.recipes, public.ingredients, public.costings, public.cost_defaults, public.customers, public.recipients from anon, authenticated;
+  public.recipes, public.ingredients, public.costings, public.cost_defaults, public.customers, public.recipients, public.baked from anon, authenticated;
 
 -- ---------- helpers ----------
 create or replace function public.is_admin() returns boolean language sql stable security definer set search_path = '' as $$
@@ -126,7 +130,7 @@ create or replace function public.catalog_json() returns jsonb language sql stab
     'products', (select coalesce(jsonb_agg(to_jsonb(p) order by p.id), '[]') from public.products p)) $$;
 
 create or replace function public.order_json(o public.orders) returns jsonb language sql stable security definer set search_path = '' as $$
-  select to_jsonb(o) - 'user_id' || jsonb_build_object(
+  select to_jsonb(o) - 'user_id' - 'baked_used' || jsonb_build_object(
     'paid', (select coalesce(sum(amount), 0) from public.payments where order_id = o.id and not voided),
     'payments', (select coalesce(jsonb_agg(to_jsonb(p) order by p.id), '[]') from public.payments p where p.order_id = o.id)) $$;
 
@@ -268,10 +272,13 @@ begin
 end $$;
 
 -- ---------- admin ----------
+create or replace function public.baked_json() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(key, loaves), '{}') from public.baked where loaves > 0 $$;
+
 create or replace function public.admin_load() returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   perform public.require_admin();
-  return public.catalog_json() || public.kitchen_json() || jsonb_build_object('orders',
+  return public.catalog_json() || public.kitchen_json() || jsonb_build_object('baked', public.baked_json(), 'orders',
     (select coalesce(jsonb_agg(public.order_json(o) order by o.id desc), '[]') from public.orders o),
     'customers', (select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'phone', c.phone, 'email', u.email, 'since', c.created_at, 'reset_at', c.reset_at,
         'recipients', (select coalesce(jsonb_agg(to_jsonb(r) - 'user_id' order by r.id), '[]') from public.recipients r where r.user_id = c.user_id),
@@ -542,6 +549,49 @@ end $$;
 
 -- ---------- forgotten passwords ----------
 -- A customer asks for a new password. Says nothing about whether the email is registered.
+-- ---------- baked cakes ----------
+-- { key, add } adds loaves that were just baked; { key, loaves } corrects the number that is there.
+create or replace function public.admin_bake(p jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_key text := p->>'key'; v_n int := coalesce(p->>'add', p->>'loaves')::int;
+begin
+  perform public.require_admin();
+  if v_key is null or v_key !~ '^(p[0-9]+|s:.+)$' or length(v_key) > 200 then raise exception 'Sila pilih kek.'; end if;
+  if v_n is null or v_n not between 0 and 5000 then raise exception 'Sila semak bilangan kek.'; end if;
+  insert into public.baked as b (key, loaves) values (v_key, v_n)
+    on conflict (key) do update set loaves = case when p ? 'add' then b.loaves else 0 end + v_n;
+  return public.baked_json();
+end $$;
+
+-- An order that is sent or finished takes its cakes from the baked ones, as far as there are any. Undoing that puts the same number back.
+create or replace function public.use_baked() returns trigger language plpgsql security definer set search_path = '' as $$
+declare r record; v_have int; v_used jsonb := '{}';
+  was boolean := old.status = 'done' or (old.status <> 'cancelled' and old.delivery <> 'pending');
+  is_out boolean := new.status = 'done' or (new.status <> 'cancelled' and new.delivery <> 'pending');
+begin
+  if was = is_out then return new; end if;
+  if was then
+    for r in select key, value::int n from jsonb_each_text(old.baked_used) order by key loop
+      insert into public.baked as b (key, loaves) values (r.key, r.n) on conflict (key) do update set loaves = b.loaves + r.n;
+    end loop;
+  else
+    for r in select key, sum(n)::int n from (
+        select 'p' || (i->>'product_id') as key, (i->>'qty')::int * case i->>'variant' when 'Whole' then 5 when 'Loaf' then 1 else 0 end as n
+          from jsonb_array_elements(new.items) i where not (i->>'stocked')::boolean and jsonb_array_length(i->'picks') = 0
+        union all select 's:' || k, (i->>'qty')::int from jsonb_array_elements(new.items) i, jsonb_array_elements_text(i->'picks') k where not (i->>'stocked')::boolean) x
+      group by key having sum(n) > 0 order by key loop
+      select least(loaves, r.n) into v_have from public.baked where key = r.key for update;
+      if v_have > 0 then
+        update public.baked set loaves = loaves - v_have where key = r.key;
+        v_used := v_used || jsonb_build_object(r.key, v_have);
+      end if;
+    end loop;
+  end if;
+  new.baked_used := v_used;
+  return new;
+end $$;
+drop trigger if exists use_baked on public.orders;
+create trigger use_baked before update of status, delivery on public.orders for each row execute function public.use_baked();
+
 create or replace function public.request_reset(p jsonb) returns void language sql security definer set search_path = '' as $$
   update public.customers c set reset_at = now() from auth.users u where u.id = c.user_id and lower(u.email) = lower(btrim(p->>'email')) $$;
 
@@ -561,7 +611,7 @@ do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('is_admin','require_admin','my_today','next_code','need_text','need_phone','catalog_json','order_json','catalog','place_order','view_order','my_account','save_profile','save_recipient','delete_recipient',
       'admin_load','admin_update_order','admin_issue_invoice','admin_add_payment','admin_void_payment','admin_save_category','admin_delete_category','admin_save_product','admin_delete_product','admin_save_settings',
-      'kitchen_json','add_stock','admin_save_prices','admin_save_recipe','admin_add_recipes','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing','admin_save_defaults','request_reset','admin_start_reset')
+      'kitchen_json','add_stock','admin_save_prices','admin_save_recipe','admin_add_recipes','admin_delete_recipe','admin_save_ingredient','admin_delete_ingredient','admin_save_costing','admin_delete_costing','admin_save_defaults','request_reset','admin_start_reset','baked_json','admin_bake','use_baked')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname in ('catalog','view_order','request_reset') then execute format('grant execute on function %s to anon, authenticated', f.sig);

@@ -110,20 +110,37 @@ const customers = () => html`<h1>Pelanggan</h1><p class="muted">Setiap pelanggan
 const LOAVES = 5; // one whole cake is cut into five loaves
 function baking() {
   const todo = db.orders.filter(o => shows.open(o) && o.delivery === 'pending'), m = new Map(), combo = new Map();
-  const add = (map, a, b, n) => { const r = map.get(a) ?? {}; r[b] = (r[b] ?? 0) + n; map.set(a, r); };
+  const add = (map, key, name, size, n) => { const r = map.get(key) ?? { key, name, have: db.baked[key] ?? 0 }; r[size] = (r[size] ?? 0) + n; map.set(key, r); };
   let fromStock = 0;
-  for (const o of todo) for (const i of o.items) { if (i.stocked) fromStock += i.qty; else if (i.picks.length) i.picks.forEach(p => add(combo, p, 'Loaf', i.qty)); else add(m, i.name, i.variant, i.qty); }
-  const all = [...m.values(), ...combo.values()], sizes = [...new Set(['Whole', 'Loaf', ...[...m.values()].flatMap(Object.keys)])], custom = todo.filter(o => o.custom);
-  const cut = r => Math.ceil((r.Loaf ?? 0) / LOAVES), bake = r => (r.Whole ?? 0) + cut(r), spare = r => cut(r) * LOAVES - (r.Loaf ?? 0), sum = f => all.reduce((t, r) => t + f(r), 0);
-  const sorted = map => [...map].sort((a, b) => a[0].localeCompare(b[0]));
-  const table = (map, cols, title) => html`<table class="bake"><thead><tr><th>${title}</th>${cols.map(s => html`<th>${s}</th>`)}<th>Bakar</th></tr></thead><tbody>${sorted(map).map(([n, r]) => html`<tr><td>${n}</td>${cols.map(s => html`<td>${r[s] ?? '–'}</td>`)}<td><b>${bake(r)} biji</b>${spare(r) > 0 && html`<small>lebih ${spare(r)} loaf</small>`}</td></tr>`)}</tbody></table>`;
-  return html`<h1>Senarai bakar</h1><p class="muted">Semua kek dalam ${todo.length} tempahan yang belum selesai dan belum dihantar. 1 biji kek = ${LOAVES} loaf.${fromStock > 0 && ` Tidak termasuk ${fromStock} kek yang diambil daripada stok sedia ada.`}</p>
-    ${all.length > 0 && html`<div class="bakesum"><p><b>${sum(bake)}</b> biji perlu dibakar</p><p><b>${sum(r => r.Whole ?? 0)}</b> Whole disediakan</p><p><b>${sum(r => r.Loaf ?? 0)}</b> Loaf disediakan</p></div>`}
+  for (const o of todo) for (const i of o.items) { if (i.stocked) fromStock += i.qty; else if (i.picks.length) i.picks.forEach(p => add(combo, `s:${p}`, p, 'Loaf', i.qty)); else add(m, `p${i.product_id}`, i.name, i.variant, i.qty); }
+  const cakes = bakeable(); // baked already, though nobody ordered them yet
+  for (const key of Object.keys(db.baked)) { const map = key[0] === 's' ? combo : m; if (!map.has(key)) map.set(key, { key, name: cakes.get(key) ?? 'Kek yang telah dipadam', have: db.baked[key] }); }
+  const all = [...m.values(), ...combo.values()], sizes = ['Whole', 'Loaf', ...new Set([...m.values()].flatMap(Object.keys).filter(k => !['Whole', 'Loaf', 'key', 'name', 'have'].includes(k)))], custom = todo.filter(o => o.custom);
+  const left = r => (r.Whole ?? 0) * LOAVES + (r.Loaf ?? 0) - r.have, bake = r => Math.max(0, Math.ceil(left(r) / LOAVES)), spare = r => bake(r) * LOAVES - left(r), sum = f => all.reduce((t, r) => t + f(r), 0);
+  const table = (map, cols, title) => html`<table class="bake"><thead><tr><th>${title}</th>${cols.map(s => html`<th>${s}</th>`)}<th>Bakar</th></tr></thead><tbody>${[...map.values()].sort((a, b) => a.name.localeCompare(b.name)).map(r => html`<tr><td>${r.name}${r.have > 0 && html`<small class="have">Siap: ${amountOf(r.have)}</small>`}<button class="link" data-a="bake" data-key="${r.key}" data-n="${bake(r) || ''}" aria-label="Catat ${r.name} yang siap">Catat siap</button></td>${cols.map(s => html`<td>${r[s] ?? '–'}</td>`)}
+      <td><b>${bake(r) ? `${bake(r)} biji` : 'Cukup'}</b>${spare(r) > 0 && html`<small>lebih ${spare(r)} loaf</small>`}</td></tr>`)}</tbody></table>`;
+  return html`<div class="head"><h1>Senarai bakar</h1><button class="btn" data-a="bake">Catat kek siap</button></div><p class="muted">Semua kek dalam ${todo.length} tempahan yang belum selesai dan belum dihantar. 1 biji kek = ${LOAVES} loaf.${fromStock > 0 && ` Tidak termasuk ${fromStock} kek yang diambil daripada stok sedia ada.`}</p>
+    ${all.length > 0 && html`<div class="bakesum"><p><b>${sum(bake)}</b> biji lagi perlu dibakar</p><p><b>${sum(r => r.Whole ?? 0)}</b> Whole perlu disediakan</p><p><b>${sum(r => r.Loaf ?? 0)}</b> Loaf perlu disediakan</p></div>`}
     ${!all.length && !custom.length && html`<p class="empty">Tiada kek untuk dibakar sekarang.</p>`}
     ${m.size > 0 && table(m, sizes, 'Kek')}
     ${combo.size > 0 && html`<h2>Untuk set kombo</h2>${table(combo, ['Loaf'], 'Perisa')}`}
     ${custom.length > 0 && html`<h2>Permintaan khas</h2><p class="muted">Belum termasuk dalam kiraan di atas.</p><ul>${custom.map(o => html`<li>${o.code} ${o.name}: ${o.custom}</li>`)}</ul>`}`;
 }
+/** Everything that can be baked: key to name. */
+const bakeable = () => new Map(db.products.flatMap(p => (p.pick_count ? p.pick_options.map(x => [`s:${x}`, x]) : [[`p${p.id}`, p.name]])));
+const amountOf = n => [Math.floor(n / LOAVES) && `${Math.floor(n / LOAVES)} biji`, n % LOAVES && `${n % LOAVES} loaf`].filter(Boolean).join(' + ') || 'tiada';
+function openBake(key = '', n = '') {
+  const cakes = [...bakeable()], part = (title, c) => html`<optgroup label="${title}">${cakes.filter(([k]) => k[0] === c).map(([k, v]) => html`<option value="${k}" ${k === key ? 'selected' : ''}>${v}</option>`)}</optgroup>`;
+  show(html`${head('Catat kek siap')}<form id="bake"><label>Kek <select name="key" required><option value="">Pilih kek</option>${part('Kek', 'p')}${part('Perisa set kombo', 's')}</select></label>
+    <p>Ada sekarang: <b data-out="have"></b></p><label>Baru siap dibakar (biji) <input name="n" inputmode="numeric" value="${n}"></label><button class="btn big">Tambah</button></form>
+    <details><summary>Betulkan jumlah yang ada</summary><form id="fixbake"><p class="muted">Guna jika tersilap, atau jika ada kek yang rosak atau dijual di luar sistem.</p><div class="two"><label>Biji <input name="whole" inputmode="numeric"></label><label>Loaf <input name="loaf" inputmode="numeric"></label></div><button class="btn ghost">Simpan jumlah</button></form></details>`);
+  showHave();
+}
+function showHave() {
+  const n = db.baked[$('#bake [name=key]').value] ?? 0, f = $('#fixbake').elements;
+  $('[data-out=have]').textContent = amountOf(n); f.whole.value = Math.floor(n / LOAVES); f.loaf.value = n % LOAVES;
+}
+const count = (v, label) => { const n = Number(v.trim() || 0); if (!Number.isInteger(n) || n < 0) throw new Error(`${label}: masukkan nombor bulat, contohnya 4.`); return n; };
 
 // ---------- cakes ----------
 const editKey = (p, v, field) => JSON.stringify([p.id, v.name, field]);
@@ -396,6 +413,7 @@ const actions = {
     }
   },
   cake: b => editCake(idOf(b)), cat: b => editCat(idOf(b)), recipe: b => openRecipe(idOf(b)), editrecipe: b => editRecipe(idOf(b)), ingredient: b => editIngredient(idOf(b)),
+  bake: b => openBake(b.dataset.key, b.dataset.n),
   fromrecipe: b => fromRecipe(idOf(b)),
   costing: b => editCosting(idOf(b), b.dataset.copy && +b.dataset.copy),
   delcake: b => remove('admin_delete_product', `Padam ${db.products.find(p => p.id === idOf(b)).name} dari kedai? Tempahan lama, resipi dan kiraan kos tidak terjejas.`, 'Kek telah dipadam')(b),
@@ -421,8 +439,9 @@ document.addEventListener('change', e => {
   if (t.id === 'pdffile' && t.files[0]) busy(t, () => readPdf(t.files[0]));
   if (t.id === 'pickrecipe') { if (t.value) fromRecipe(+t.value); return; }
   if (t.name === 'mi' || t.name === 'munit') rematch(t.closest('.match'), true);
+  if (t.form?.id === 'bake' && t.name === 'key') showHave();
   if (t.id === 'filter') { filter = t.value; list(); }
-  if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); if (t.dataset.set === 'status') { db = await call('admin_load'); render(); } /* cancelling changes stock */ toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
+  if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); db = await call('admin_load'); render(); /* stock and baked cakes may have changed */ toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
   if (t.dataset.avail) busy(t, async () => { const p = db.products.find(x => x.id === +t.dataset.avail); try { setData(await call('admin_save_product', { ...p, available: !!t.value })); toast(`${p.name}: ${t.value ? 'Ada' : 'Tiada'}`); } catch (err) { render(); throw err; } });
   if (t.form?.id === 'costing' && t.name === 'product_id') { // start from the shop's own name
     const p = db.products.find(x => x.id === +t.value), e2 = t.form.elements;
@@ -454,6 +473,14 @@ const forms = {
     setOrder(o);
     if (by?.name === 'issue') { o = await call('admin_issue_invoice', { id: o.id }); setOrder(o); }
     openOrder(o.id); toast(by?.name === 'issue' ? `Invois ${o.invoice_no} telah dibuat` : 'Disimpan');
+  },
+  bake: async f => {
+    const key = f.elements.key.value, n = count(f.elements.n.value, 'Bilangan'); if (!key) throw new Error('Pilih kek dahulu.'); if (!n) throw new Error('Isi berapa biji yang siap dibakar.');
+    setData({ baked: await call('admin_bake', { key, add: n * LOAVES }) }); dlg.close(); toast(`${n} biji ${bakeable().get(key)} dicatat`);
+  },
+  fixbake: async f => {
+    const key = $('#bake [name=key]').value; if (!key) throw new Error('Pilih kek dahulu.');
+    setData({ baked: await call('admin_bake', { key, loaves: count(f.elements.whole.value, 'Biji') * LOAVES + count(f.elements.loaf.value, 'Loaf') }) }); dlg.close(); toast('Jumlah dibetulkan');
   },
   pay: async f => { const o = await call('admin_add_payment', { id: +f.dataset.id, amount: amount(f.elements.amount.value, 'Jumlah'), method: f.elements.method.value, paid_on: f.elements.paid_on.value }); setOrder(o); openOrder(o.id); toast(`Resit ${o.payments.at(-1).receipt_no} telah dibuat`); },
   cake: async f => {
