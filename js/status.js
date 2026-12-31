@@ -20,7 +20,7 @@ try {
     ${o.custom && html`<p><b>Kek lain:</b> ${o.custom}</p>`}${o.note && html`<p><b>Catatan:</b> ${o.note}</p>`}
     ${shipping(o).map(([k, v]) => html`<p><b>${k}:</b> ${v}</p>`)}${o.address && html`<p class="pre"><b>Dihantar kepada:</b>\n${deliverTo(o)}</p>`}
     ${o.status !== 'cancelled' && html`<p><b>Status penghantaran:</b> ${deliveryStages(o)[o.delivery] ?? deliveryStages(o).pending}</p>`}
-    ${due > 0 && o.status !== 'cancelled' && payInfo(s)}
+    ${due > 0 && o.status !== 'cancelled' && (o.invoice_no ? payInfo(s) : html`<p class="notice">Jangan bayar dahulu. Kami akan tambah kos pos dan packaging, kemudian hantar invois bersama cara bayaran.</p>`)}
     <p class="row">${o.invoice_no && html`<a class="btn ghost" href="${pageUrl('dokumen.html', { t })}">Invois ${o.invoice_no}</a>`}
       ${o.payments.filter(p => !p.voided).map(p => html`<a class="btn ghost" href="${pageUrl('dokumen.html', { t, r: p.id })}">Resit ${p.receipt_no}</a>`)}</p>
     <p class="row"><a href="index.html">Buat tempahan lain</a><a href="akaun.html">Akaun saya</a></p></section>`);
