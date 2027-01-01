@@ -1,11 +1,12 @@
 import { readLine, findIngredient, worthCounting, amountIn } from './ingredients.js';
 import { call, session, signIn, sendAdminReset, resetLink, signOut, uploadPhoto, uploadPdf, pdfUrl, removePdf } from './store.js';
 import { html, $, $$, put, rm, toSen, date, today, STATUS, deliveryStages, deliverTo, toast, busy, pageUrl, whatsapp, shipping } from './common.js';
+import { costBook, totals, byMonth, years } from './report.js';
 
 const app = $('#app'), dlg = $('#dlg');
 const LABEL = { new: 'Belum', confirmed: 'Proses', done: 'Selesai', cancelled: 'Batal' };
 const FILTERS = { open: 'Belum selesai (semua)', unpaid: 'Belum selesai bayar', unsent: 'Belum dihantar / diambil', all: 'Semua tempahan', new: 'Status: Belum', confirmed: 'Status: Proses', done: 'Status: Selesai', cancelled: 'Status: Batal' };
-const TABS = { orders: 'Tempahan', customers: 'Pelanggan', baking: 'Senarai bakar', cakes: 'Kek, harga & stok', recipes: 'Resipi', costs: 'Kira kos', settings: 'Tetapan' };
+const TABS = { orders: 'Tempahan', customers: 'Pelanggan', baking: 'Senarai bakar', cakes: 'Kek, harga & stok', recipes: 'Resipi', costs: 'Kira kos', report: 'Laporan', settings: 'Tetapan' };
 let db, filter = 'open', search = '', only = null, known = null; // only: order numbers of the customer being looked at
 let edits = new Map(); // prices and stock typed but not saved yet
 const tab = () => (TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'orders');
@@ -33,7 +34,7 @@ function render() {
   put(app, html`<header class="bar"><div class="layers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="wrap"><b><img src="images/icon.svg" alt="">${db.settings.business}</b>
     <nav>${Object.entries(TABS).map(([k, v]) => html`<a href="#${k}" ${k === t ? html`aria-current="page"` : ''}>${v}${{ orders: fresh, customers: db.customers.filter(c => c.reset_at).length }[k] > 0 && html` <i class="n">${k === 'orders' ? fresh : db.customers.filter(c => c.reset_at).length}</i>`}</a>`)}</nav>
     <span class="row"><a href="index.html" target="_blank">Lihat kedai</a><button class="link" data-a="signout">Log keluar</button></span></div></header>
-    <main class="wrap">${{ orders, customers, baking, cakes, recipes, costs, settings }[t]()}</main>`);
+    <main class="wrap">${{ orders, customers, baking, cakes, recipes, costs, report, settings }[t]()}</main>`);
   if (t === 'orders') list();
 }
 
@@ -216,6 +217,32 @@ function editRecipe(id, start, message) {
     <label>Untuk kek (jika ada) <select name="product_id">${productOptions(r.product_id)}</select></label>
     <label>Bahan <textarea name="ingredients" rows="9" maxlength="10000" placeholder="Satu bahan setiap baris">${r.ingredients}</textarea></label><label>Cara buat <textarea name="steps" rows="9" maxlength="20000">${r.steps}</textarea></label>
     <label>Nota <textarea name="note" rows="3" maxlength="5000" placeholder="Contoh: suhu oven, masa, tip">${r.note}</textarea></label><button class="btn">Simpan resipi</button></form>`);
+}
+
+// ---------- report ----------
+let ryear = null, range = null; // the year shown, and the dates of a season: { name, from, to }
+const MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
+const monthName = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+const COLS = [['orders', 'Tempahan'], ['cakes', 'Jualan kek'], ['postage', 'Pos'], ['charges', 'Caj lain'], ['discounts', 'Diskaun'], ['total', 'Jumlah'], ['paid', 'Sudah dibayar'], ['balance', 'Belum dibayar'], ['cost', 'Anggaran kos kek'], ['profit', 'Anggaran untung']];
+const cell = (k, v) => (k === 'orders' ? v : rm(v));
+const costNote = t => t.uncosted > 0 && html`<p class="notice">${rm(t.uncosted)} jualan kek belum ada kiraan kos di <a href="#costs">Kira kos</a>, jadi untung sebenar lebih rendah daripada anggaran ini.</p>`;
+function report() {
+  const costOf = costBook(db), ys = years(db.orders);
+  if (!ys.includes(ryear)) ryear = ys[0];
+  const rows = byMonth(db.orders, costOf, ryear), year = totals(db.orders, costOf, d => d.startsWith(ryear));
+  const season = range && totals(db.orders, costOf, d => d >= range.from && d <= range.to);
+  return html`<div class="head"><h1>Laporan</h1><label class="inline">Tahun <select id="ryear">${ys.map(y => html`<option ${y === ryear ? 'selected' : ''}>${y}</option>`)}</select></label></div>
+    <p class="muted">Tempahan dikira ikut bulan ia dibuat, dan tempahan batal tidak dikira. Diskaun dan caj lain datang daripada ruangan "Caj lain atau diskaun" dalam setiap tempahan. Untung = jumlah − pos − anggaran kos kek, kerana pos dibayar kepada kurier.</p>
+    <div class="stats">${[['total', `Jumlah jualan ${ryear}`], ['paid', 'Sudah dibayar'], ['balance', 'Belum dibayar'], ['profit', 'Anggaran untung']].map(([k, l]) => html`<div><small>${l}</small><b>${rm(year[k])}</b></div>`)}</div>${costNote(year)}
+    ${rows.length ? html`<div class="scroll"><table class="report"><thead><tr><th>Bulan</th>${COLS.map(([, l]) => html`<th>${l}</th>`)}</tr></thead><tbody>
+      ${rows.map(m => html`<tr><td>${monthName(m.month)}</td>${COLS.map(([k]) => html`<td>${cell(k, m[k])}</td>`)}</tr>`)}
+      <tr class="sum"><td>Jumlah ${ryear}</td>${COLS.map(([k]) => html`<td>${cell(k, year[k])}</td>`)}</tr></tbody></table></div>`
+      : html`<p class="empty">Belum ada tempahan pada ${ryear}.</p>`}
+    <h2>Ikut musim</h2><p class="muted">Pilih tarikh mula dan akhir musim, contohnya tempahan Aidilfitri.</p>
+    <form id="range" class="row filters"><label>Nama <input name="name" maxlength="60" placeholder="Contoh: Aidilfitri 2027" value="${range?.name ?? ''}"></label><label>Dari <input name="from" type="date" required value="${range?.from ?? ''}"></label><label>Hingga <input name="to" type="date" required value="${range?.to ?? ''}"></label><button class="btn">Kira</button></form>
+    ${season && html`<section class="panel"><h3>${range.name || `${date(range.from)} hingga ${date(range.to)}`}</h3>${season.orders
+      ? html`<ul class="lines">${COLS.map(([k, l]) => html`<li><span>${l}</span><span>${cell(k, season[k])}</span></li>`)}</ul>${costNote(season)}`
+      : html`<p class="empty">Tiada tempahan dalam tempoh ini.</p>`}</section>`}`;
 }
 
 // ---------- costs ----------
@@ -441,6 +468,7 @@ document.addEventListener('change', e => {
   if (t.name === 'mi' || t.name === 'munit') rematch(t.closest('.match'), true);
   if (t.form?.id === 'bake' && t.name === 'key') showHave();
   if (t.id === 'filter') { filter = t.value; list(); }
+  if (t.id === 'ryear') { ryear = t.value; render(); }
   if (t.dataset.set) busy(t, async () => { const id = +t.dataset.id; try { setOrder(await call('admin_update_order', { id, [t.dataset.set]: t.value })); db = await call('admin_load'); render(); /* stock and baked cakes may have changed */ toast(t.dataset.set === 'status' ? 'Status disimpan' : 'Penghantaran disimpan'); } catch (err) { render(); throw err; } finally { if (dlg.open) openOrder(id); } });
   if (t.dataset.avail) busy(t, async () => { const p = db.products.find(x => x.id === +t.dataset.avail); try { setData(await call('admin_save_product', { ...p, available: !!t.value })); toast(`${p.name}: ${t.value ? 'Ada' : 'Tiada'}`); } catch (err) { render(); throw err; } });
   if (t.form?.id === 'costing' && t.name === 'product_id') { // start from the shop's own name
@@ -465,6 +493,7 @@ document.addEventListener('input', e => {
 const text = (f, ...names) => Object.fromEntries(names.map(n => [n, f.elements[n].value.trim()]));
 const formId = f => (f.dataset.id ? +f.dataset.id : null);
 const forms = {
+  range: f => { const e = f.elements; if (e.from.value > e.to.value) throw new Error('Tarikh "Dari" mesti sebelum tarikh "Hingga".'); range = { name: e.name.value.trim(), from: e.from.value, to: e.to.value }; render(); },
   login: async f => { await signIn(f.elements.email.value, f.elements.password.value); await start(); },
   charges: async (f, by) => {
     if (by?.name === 'issue' && f.elements.tracking && !toSen(f.elements.postage.value) && !confirm('Kos pos dan packaging masih RM0. Buat invois juga?')) return;
