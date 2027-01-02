@@ -12,8 +12,9 @@ export const authPanel = (mode, phone) => (mode === 'forgot' ? html`<form id="fo
   : mode === 'register' ? html`<form id="register"><h2 id="borang">Daftar akaun</h2>
     <p class="muted">Sekali sahaja. Selepas ini nama, telefon dan alamat anda sudah tersimpan.</p>
     ${profileFields()}
-    <div class="two"><label>Emel <input name="email" type="email" required autocomplete="email"></label>
-    <label>Kata laluan <input name="password" type="password" required minlength="8" autocomplete="new-password"><small>Sekurang-kurangnya 8 aksara</small></label></div>
+    <label>Emel <input name="email" type="email" required autocomplete="email"></label>
+    <div class="two"><label>Kata laluan <input name="password" type="password" required minlength="8" autocomplete="new-password"><small>Sekurang-kurangnya 8 aksara</small></label>
+    <label>Taip kata laluan sekali lagi <input name="again" type="password" required minlength="8" autocomplete="new-password"></label></div>
     <p class="muted">Maklumat anda digunakan untuk urusan tempahan dan penghantaran sahaja.</p>
     <button class="btn big">Daftar</button><p class="swap">Sudah ada akaun? <button type="button" class="link" data-mode="login">Log masuk</button></p></form>`
   : html`<form id="login"><h2 id="borang">Log masuk untuk menempah</h2>
@@ -35,6 +36,6 @@ export const recipientFields = (r = {}, prefix = '') => html`<label>Simpan sebag
 /** Each returns the customer's account after the form is saved. */
 export const accountForms = {
   login: async f => { await signIn(f.email.trim(), f.password); return call('my_account'); },
-  register: async f => { await signUp(f.email.trim(), f.password); return call('save_profile', { name: f.name, phone: f.phone }); },
+  register: async f => { if (f.password !== f.again) throw new Error('Dua kata laluan itu tidak sama. Taip semula.'); await signUp(f.email.trim(), f.password); return call('save_profile', { name: f.name, phone: f.phone }); },
   profile: f => call('save_profile', f),
 };
