@@ -4,7 +4,7 @@ import { authPanel, profileForm, recipientFields, accountForms } from './account
 
 const DRAFT = 'dmayra-draft';
 const app = $('#app');
-let cat, me = null, mode = 'login', draft = { qty: {}, combos: [], form: {} }, picks = {}, attempt = null;
+let cat, me = null, mode = 'login', draft = { qty: {}, combos: [], other: [], form: {} }, picks = {}, attempt = null;
 try { draft = { ...draft, ...JSON.parse(localStorage.getItem(DRAFT)) }; } catch { /* start fresh */ }
 const remember = () => { try { localStorage.setItem(DRAFT, JSON.stringify(draft)); } catch { /* private mode */ } };
 const product = id => cat.products.find(p => p.id === id);
@@ -34,6 +34,24 @@ function fitStock() {
   }
   draft.combos = draft.combos.filter(c => c.qty > 0);
 }
+/** Cakes asked for that are not on the menu: whole or half only, priced later by the owner. */
+const OTHER_SIZES = ['Whole', 'Half'], MAX_OTHER = 5;
+const others = () => draft.other.filter(x => x.name.trim());
+const otherText = () => others().map(x => `${x.qty} × ${x.name.trim()} (${x.size})`).join(', ');
+function renderOther() {
+  const rows = draft.other.length ? draft.other : [{ name: '', size: '', qty: 1 }];
+  put($('#other'), html`<h2>Kek lain</h2><p class="lead">Nak kek yang tiada dalam senarai di atas? Tulis di sini. Saiz Whole atau Half sahaja, dan harganya akan kami maklumkan.</p>
+    ${rows.map((x, i) => html`<div class="otherrow" data-i="${i}"><label class="name">Nama kek <input name="oname" maxlength="60" placeholder="Contoh: Lapis Evergreen" value="${x.name}"></label>
+      <label>Saiz <select name="osize"><option value="">Pilih</option>${OTHER_SIZES.map(s => html`<option ${s === x.size ? 'selected' : ''}>${s}</option>`)}</select></label>
+      <label>Kuantiti <input name="oqty" type="number" inputmode="numeric" min="1" max="99" value="${x.qty}"></label>
+      <button type="button" class="x" data-other="drop" aria-label="Buang ${x.name || 'baris ini'}">×</button></div>`)}
+    ${rows.length < MAX_OTHER && html`<button type="button" class="btn ghost" data-other="add">Tambah satu lagi</button>`}`);
+}
+const readOther = () => {
+  const val = (r, n) => r.querySelector(`[name=${n}]`).value;
+  draft.other = $$('.otherrow').map(r => ({ name: val(r, 'oname'), size: val(r, 'osize'), qty: Math.min(99, Math.max(1, parseInt(val(r, 'oqty'), 10) || 1)) }));
+  remember();
+};
 const stockNote = v => (v.stock === 0 ? html`<small class="soldout">Habis</small>` : v.stock <= 5 && v.stock != null && html`<small>Tinggal ${v.stock}</small>`);
 const total = () => lines().reduce((s, l) => s + l.v.price * l.qty, 0);
 const stepper = (attrs, qty, label, more) => html`<span class="step"><button type="button" data-d="-1" ${attrs} aria-label="Kurangkan ${label}" ${qty ? '' : 'disabled'}>−</button><output>${qty}</output><button type="button" data-d="1" ${attrs} aria-label="Tambah ${label}" ${more > 0 ? '' : 'disabled'}>+</button></span>`;
@@ -62,14 +80,15 @@ function pickNote(p) {
 }
 
 function summary() {
-  const ls = lines();
+  const ls = lines(), more = others();
   put($('#basket'), html`<h2>Tempahan anda</h2>
-    ${ls.length ? html`<ul class="lines">${ls.map(l => html`<li><div><b>${l.p.name}</b> <span class="muted">${l.v.name}</span>${l.picks.length > 0 && html`<small>${l.picks.join(', ')}</small>`}</div>
-      <span>${rm(l.v.price * l.qty)}</span>${stepper(raw(l.combo === undefined ? `data-q="${l.p.id}" data-v="${l.p.variants.indexOf(l.v)}"` : `data-c="${l.combo}"`), l.qty, l.p.name, left(l.p, l.v))}</li>`)}</ul>`
+    ${ls.length || more.length ? html`<ul class="lines">${ls.map(l => html`<li><div><b>${l.p.name}</b> <span class="muted">${l.v.name}</span>${l.picks.length > 0 && html`<small>${l.picks.join(', ')}</small>`}</div>
+      <span>${rm(l.v.price * l.qty)}</span>${stepper(raw(l.combo === undefined ? `data-q="${l.p.id}" data-v="${l.p.variants.indexOf(l.v)}"` : `data-c="${l.combo}"`), l.qty, l.p.name, left(l.p, l.v))}</li>`)}
+      ${more.map(x => html`<li><div><b>${x.name}</b> <span class="muted">${x.size || 'pilih saiz'} × ${x.qty}</span></div><small>Harga akan dimaklumkan</small></li>`)}</ul>`
       : html`<p class="muted">Belum ada kek dipilih. Tekan + pada saiz kek yang anda mahu.</p>`}
     <p class="total"><span>Jumlah</span><strong>${rm(total())}</strong></p>
     <p class="muted">Kos pos dan packaging tidak termasuk. Kami akan maklumkan kemudian.</p>`);
-  const n = ls.reduce((s, l) => s + l.qty, 0);
+  const n = ls.reduce((s, l) => s + l.qty, 0) + more.reduce((s, x) => s + x.qty, 0);
   put($('#bar'), html`<span>${n ? `${n} item` : 'Jumlah'} <strong>${rm(total())}</strong></span><a class="btn" href="#borang">Isi maklumat</a>`);
   if ($('#send')) $('#send').textContent = `Hantar tempahan · ${rm(total())}`;
 }
@@ -97,7 +116,6 @@ function renderForm() {
       <label><input type="radio" name="to" value="new" ${saved.length ? '' : 'checked'}><span><b>Alamat baharu</b><small>Untuk diri sendiri, keluarga atau kawan</small></span></label></div>
       <fieldset id="newaddr">${recipientFields(first, 'to_')}<label class="check"><input type="checkbox" name="save" checked> Simpan untuk tempahan akan datang</label></fieldset>
       <small>Jika ada lebih daripada satu alamat, hantar satu tempahan bagi setiap alamat.</small></fieldset>
-    <label>Kek selain dalam senarai (jika ada) <textarea name="custom" rows="2" maxlength="500"></textarea><small>Saiz Whole sahaja. Kami akan maklumkan harganya.</small></label>
     <label>Catatan (jika ada) <textarea name="note" rows="2" maxlength="500" placeholder="Contoh: Whole kek tetapi potong 4"></textarea></label>
     <button class="btn big" id="send"></button></form>`);
   const e = $('#f').elements;
@@ -117,10 +135,10 @@ function render() {
   if (closed) return put(app, html`<section class="panel"><h2>Tempahan telah ditutup</h2><p>${s.notice}</p><p>Ada pertanyaan? <a href="${whatsapp(s.phone, 'Salam, saya ingin bertanya tentang kek lapis.')}">WhatsApp ${s.phone}</a></p></section>`);
   put(app, html`${s.notice && html`<section class="panel notice">${s.notice}</section>`}
     <section class="sizes"><figure><img src="images/saiz-whole.jpg" alt=""><figcaption><b>Whole</b> Sebiji kek penuh</figcaption></figure><figure><img src="images/saiz-loaf.jpg" alt=""><figcaption><b>Loaf</b> 1/5 daripada Whole</figcaption></figure></section>
-    <div class="cols"><div id="cakes"></div><aside id="basket" class="panel" aria-live="polite"></aside></div>
+    <div class="cols"><div><div id="cakes"></div><section id="other"></section></div><aside id="basket" class="panel" aria-live="polite"></aside></div>
     <section id="place" class="panel"></section>
     <footer class="muted">Pertanyaan: <a href="${whatsapp(s.phone, 'Salam, saya ingin bertanya tentang kek lapis.')}">WhatsApp ${s.phone}</a></footer><div id="bar"></div>`);
-  renderCakes(); summary(); renderForm();
+  renderCakes(); renderOther(); summary(); renderForm();
 }
 
 app.addEventListener('click', e => {
@@ -144,6 +162,11 @@ app.addEventListener('click', e => {
     if ((picks[p.id] ?? []).length !== p.pick_count) return toast(pickNote(p), true);
     draft.combos.push({ id: p.id, variant: p.variants[b.dataset.v].name, picks: picks[p.id], qty: 1 });
     picks[p.id] = []; refresh(); toast('Set kombo ditambah');
+  } else if (b.dataset.other) {
+    readOther();
+    if (b.dataset.other === 'add') draft.other.push({ name: '', size: '', qty: 1 });
+    else draft.other.splice(b.closest('.otherrow').dataset.i, 1);
+    remember(); renderOther(); summary(); $$('.otherrow [name=oname]').at(-1).focus();
   } else if (b.dataset.clear) {
     picks[b.dataset.clear] = []; refresh(`[data-pick="${b.dataset.clear}"]`);
   }
@@ -155,7 +178,7 @@ app.addEventListener('change', e => {
     refresh(`[data-pick="${p.id}"][value="${e.target.value}"]`);
   } else if (['method', 'to', 'save'].includes(e.target.name)) needAddress();
 });
-app.addEventListener('input', e => { if (e.target.form?.id === 'f') { draft.form = { ...draft.form, ...Object.fromEntries(new FormData(e.target.form)) }; remember(); } });
+app.addEventListener('input', e => { if (e.target.closest('.otherrow')) { readOther(); summary(); } else if (e.target.form?.id === 'f') { draft.form = { ...draft.form, ...Object.fromEntries(new FormData(e.target.form)) }; remember(); } });
 app.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id !== 'f') return busy(e.submitter, async () => {
@@ -170,7 +193,13 @@ app.addEventListener('submit', e => {
     if (waiting) { $(`[data-combo="${waiting.id}"]`).scrollIntoView({ block: 'center' }); throw new Error(pickNote(waiting)); }
     if (r) Object.assign(f, { to_name: r.name, to_phone: r.phone, address: r.address });
     f.save = f.save === 'on';
-    if (!ls.length && !f.custom.trim()) throw new Error('Sila pilih sekurang-kurangnya satu kek.');
+    const bad = draft.other.findIndex(x => !x.name.trim() !== !x.size); // a name without a size, or a size without a name
+    if (bad >= 0) {
+      $$('.otherrow')[bad].scrollIntoView({ block: 'center' });
+      throw new Error(draft.other[bad].size ? 'Tulis nama kek lain itu, atau buang barisnya.' : `Pilih saiz Whole atau Half untuk ${draft.other[bad].name.trim()}.`);
+    }
+    f.custom = otherText();
+    if (!ls.length && !f.custom) throw new Error('Sila pilih sekurang-kurangnya satu kek.');
     const body = { ...f, expected_total: total(), lines: ls.map(l => ({ product_id: l.p.id, variant: l.v.name, qty: l.qty, picks: l.picks })) };
     // Sending the same order again reuses its token, so a shaky connection can't create two orders.
     const same = JSON.stringify(body);

@@ -17,7 +17,7 @@ try {
       <li><div>Pos dan packaging</div><span>${o.postage ? rm(o.postage) : 'Akan dimaklumkan'}</span></li></ul>
     <p class="total"><span>Jumlah</span><strong>${rm(o.total)}</strong></p>
     ${o.paid > 0 && html`<p class="total sub"><span>Telah dibayar</span><span>${rm(o.paid)}</span></p><p class="total sub"><span>Baki</span><b>${rm(due)}</b></p>`}
-    ${o.custom && html`<p><b>Kek lain:</b> ${o.custom}</p>`}${o.note && html`<p><b>Catatan:</b> ${o.note}</p>`}
+    ${o.custom && html`<p><b>Kek lain:</b> ${o.custom}${!o.invoice_no && html` <span class="muted">(harga akan dimaklumkan)</span>`}</p>`}${o.note && html`<p><b>Catatan:</b> ${o.note}</p>`}
     ${shipping(o).map(([k, v]) => html`<p><b>${k}:</b> ${v}</p>`)}${o.address && html`<p class="pre"><b>Dihantar kepada:</b>\n${deliverTo(o)}</p>`}
     ${o.status !== 'cancelled' && html`<p><b>Status penghantaran:</b> ${deliveryStages(o)[o.delivery] ?? deliveryStages(o).pending}</p>`}
     ${due > 0 && o.status !== 'cancelled' && (o.invoice_no ? payInfo(s) : html`<p class="notice">Jangan bayar dahulu. Kami akan tambah kos pos dan packaging, kemudian hantar invois bersama cara bayaran.</p>`)}
