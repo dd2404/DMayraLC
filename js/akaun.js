@@ -1,4 +1,4 @@
-import { call, session, signOut, setPassword, resetCode, useResetCode, recovering, linkFailed } from './store.js';
+import { call, session, myAccount, signOut, setPassword, resetCode, useResetCode, recovering, linkFailed } from './store.js';
 import { html, $, put, rm, date, STATUS, toast, busy, pageUrl } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms, newPasswordForm } from './account.js';
 
@@ -49,5 +49,5 @@ app.addEventListener('submit', e => {
 });
 try { shop = (await call('catalog')).settings; const active = await session();
   if (resetCode || (recovering && active)) put(app, html`<section class="panel">${newPasswordForm()}</section>`);
-  else { if (active) me = await call('my_account'); render(); if (linkFailed && !me) toast('Pautan itu telah tamat atau sudah digunakan. Minta pautan baharu.', true); } }
+  else { if (active) me = await myAccount(() => { mode = 'register'; }); render(); if (linkFailed && !me) toast('Pautan itu telah tamat atau sudah digunakan. Minta pautan baharu.', true); } }
 catch (e) { put(app, html`<section class="panel"><h1>Akaun tidak dapat dibuka</h1><p>${e.message}</p></section>`); }

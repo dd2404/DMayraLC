@@ -1,4 +1,4 @@
-import { call, session, signOut } from './store.js';
+import { call, myAccount, signOut } from './store.js';
 import { html, $, $$, put, rm, date, today, toast, busy, pageUrl, whatsapp } from './common.js';
 import { authPanel, profileForm, recipientFields, accountForms } from './account.js';
 
@@ -180,10 +180,10 @@ app.addEventListener('submit', e => {
       localStorage.removeItem(DRAFT);
       location.href = pageUrl('pesanan.html', { t: r.token, baru: 1 });
     } catch (err) {
-      try { cat = await call('catalog'); me = (await session()) ? await call('my_account') : null; render(); } catch { /* keep the current page */ }
+      try { cat = await call('catalog'); me = await myAccount(() => { mode = 'register'; }); render(); } catch { /* keep the current page */ }
       throw err;
     }
   });
 });
-try { cat = await call('catalog'); if (await session()) me = await call('my_account').catch(() => null); render(); }
+try { cat = await call('catalog'); me = await myAccount(() => { mode = 'register'; }).catch(() => null); render(); }
 catch (e) { put(app, html`<section class="panel"><h2>Maaf, senarai kek tidak dapat dimuatkan</h2><p>${e.message}</p></section>`); }

@@ -56,6 +56,16 @@ export async function setPassword(password) {
   throw new Error(error.code === 'weak_password' ? SIGNUP.weak_password : 'Kata laluan tidak dapat ditukar. Minta pautan baharu dan cuba lagi.');
 }
 export const signOut = () => client.auth.signOut({ scope: 'local' });
+/** The logged-in customer's account, or null. A phone stays logged in even after its account is deleted: then log it out and tell the page, so the customer can register again. */
+export async function myAccount(onGone) {
+  if (!(await session())) return null;
+  const me = await call('my_account');
+  if (me.profile) return me;
+  const { error } = await client.auth.getUser();
+  if (![401, 403].includes(error?.status)) return me; // a real account that has no name and phone yet
+  await signOut(); onGone?.();
+  return null;
+}
 
 /** Shrinks a photo to a small JPEG, stores it, and returns its address. */
 export async function uploadPhoto(file, max = 900) {
